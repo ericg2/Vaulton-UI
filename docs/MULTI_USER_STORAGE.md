@@ -36,6 +36,18 @@ Open **Settings → Server Settings → Cloud Connections** (server administrato
 - **Allowed Providers** chooses which of Google Drive, OneDrive, and Dropbox regular accounts may connect. A provider must also be configured on the server before it can be used.
 - **Suggested Space** and **Maximum Space** set the default and ceiling for each new cloud connection using preset tiers. Local and custom storage remains administrator-provisioned and is not affected by these rules.
 
+## Transfer quality and live statistics
+
+Open **Settings → Server Settings → Transfer Quality** (server administrators only).
+
+- **Enable Adaptive Sharing** splits the configured global transfer budget between the file uploads and downloads that are active at that moment. New transfers receive a fair share without any administrator action.
+- **Sharing Style** chooses between *Balanced* (even split) and *Strict* (keeps extra headroom so new transfers start quickly).
+- **Minimum Speed Per Transfer** prevents small transfers from stalling when many are active.
+
+This is application-level shaping inside the API process. It does not change host networking, install a host agent, or require privileged containers. It applies to API uploads and downloads; background backup jobs and Rust VFS copy/move keep their own configured limits, and the two schedulers do not share a single aggregate bucket.
+
+**Settings → Server Resources → Resource Usage** now shows measured bytes per second for your account and the server, plus the current fair-share budget per transfer.
+
 ## Administrator resource management
 
 Open **Settings → Server Settings → Resource Governance**.

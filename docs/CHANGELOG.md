@@ -4,6 +4,20 @@ This file contains notes through version 1.3.2 and upcoming changes. For version
 
 ## Unreleased
 
+### Added
+
+- Cloud connections now open in your browser and finish automatically in the app; manual code entry remains available as a fallback.
+- Administrators can control which cloud providers regular users may connect, whether registration is allowed, and the suggested and maximum space per connection.
+- Administrators can enable adaptive transfer quality, choosing a sharing style and a minimum speed per transfer.
+- Resource usage now shows measured transfer speeds and the fair-share budget per transfer.
+- The administration System tab shows server-wide statistics from a single request.
+
+### Changed
+
+- Storage is one screen: locations expand to show their data folders and backup vaults, with quick actions to create a folder or vault on that location.
+- Server settings moved from Administration into Settings → Server Settings.
+- Administrator rate-limit, operational-limit and per-user limit dialogs use bounded steppers and toggles instead of free-form number boxes.
+
 ### Fixed
 
 - Resizing a location no longer requires manually shrinking shares whose limits exceed the new capacity. Idle share quota is reduced automatically and the adjustment is reported to the administrator.
