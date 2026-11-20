@@ -8,10 +8,12 @@ import 'update_service.dart';
 import '../../core/api_client.dart';
 import '../../core/models.dart';
 import '../../core/providers.dart';
+import '../../core/scopes.dart';
 import '../../core/util.dart';
 import '../../core/vaulton.dart';
 import '../../core/widgets.dart';
 import '../../platform/desktop_window.dart';
+import '../admin/configuration_page.dart';
 import '../transfers/transfer_manager.dart';
 
 /// Keep in sync with `version:` in pubspec.yaml.
@@ -59,10 +61,12 @@ class SettingsPage extends ConsumerWidget {
       String limit(int value) => value == 0 ? 'Unlimited' : '$value';
       String rate(int value) {
         if (value == 0) return 'Unlimited';
-        if (value >= 1048576) return '${(value / 1048576).toStringAsFixed(1)} MiB/s';
+        if (value >= 1048576)
+          return '${(value / 1048576).toStringAsFixed(1)} MiB/s';
         if (value >= 1024) return '${(value / 1024).toStringAsFixed(1)} KiB/s';
         return '$value B/s';
       }
+
       await showDialog<void>(
         context: context,
         builder: (dialogContext) => AlertDialog(
@@ -75,15 +79,24 @@ class SettingsPage extends ConsumerWidget {
               _usageLine('Queued Jobs', '$queued'),
               _usageLine('Concurrent Job Limit', limit(concurrent)),
               _usageLine('Pending Job Limit', limit(pending)),
-              _usageLine('Active File Transfers', '$activeTransfers / ${limit(transferLimit)}'),
+              _usageLine(
+                'Active File Transfers',
+                '$activeTransfers / ${limit(transferLimit)}',
+              ),
               _usageLine('Your Bandwidth Limit (Each Path)', rate(bandwidth)),
               const Divider(height: 20),
               _usageLine('Server Running Jobs', '$globalRunning'),
               _usageLine('Server Concurrent Limit', limit(globalLimit)),
               _usageLine('Server Unfinished Jobs', '$globalPending'),
               _usageLine('Server Queue Limit', limit(globalPendingLimit)),
-              _usageLine('Server Active Transfers', '$globalTransfers / ${limit(globalTransferLimit)}'),
-              _usageLine('Server Bandwidth Limit (Each Path)', rate(globalBandwidth)),
+              _usageLine(
+                'Server Active Transfers',
+                '$globalTransfers / ${limit(globalTransferLimit)}',
+              ),
+              _usageLine(
+                'Server Bandwidth Limit (Each Path)',
+                rate(globalBandwidth),
+              ),
               if (queueReason != null && queueReason.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 Text(queueReason),
@@ -99,6 +112,7 @@ class SettingsPage extends ConsumerWidget {
         ),
       );
     }
+
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
       body: ListView(
@@ -117,26 +131,21 @@ class SettingsPage extends ConsumerWidget {
                   icon: const Icon(Icons.edit_outlined),
                   tooltip: 'Edit Profile',
                   onPressed: () async {
-                    final f = await formDialog(
-                      context,
-                      'Edit Profile',
-                      [
-                        FieldSpec(
-                          'first',
-                          'First Name',
-                          initial: u.firstName ?? '',
-                        ),
-                        FieldSpec('last', 'Last Name', initial: u.lastName ?? ''),
-                        FieldSpec('email', 'Email', initial: u.email ?? ''),
-                        FieldSpec(
-                          'notif',
-                          'Email Notifications',
-                          kind: 'bool',
-                          initial: '${u.emailNotifications}',
-                        ),
-                      ],
-                      intro: 'Update your name and email address.',
-                    );
+                    final f = await formDialog(context, 'Edit Profile', [
+                      FieldSpec(
+                        'first',
+                        'First Name',
+                        initial: u.firstName ?? '',
+                      ),
+                      FieldSpec('last', 'Last Name', initial: u.lastName ?? ''),
+                      FieldSpec('email', 'Email', initial: u.email ?? ''),
+                      FieldSpec(
+                        'notif',
+                        'Email Notifications',
+                        kind: 'bool',
+                        initial: '${u.emailNotifications}',
+                      ),
+                    ], intro: 'Update your name and email address.');
                     if (f == null) return;
                     await guarded(
                       context,
@@ -191,12 +200,34 @@ class SettingsPage extends ConsumerWidget {
               ListTile(
                 leading: const Icon(Icons.speed_outlined),
                 title: const Text('Resource Usage'),
-                subtitle: const Text('View your running jobs, queue, and server limits.'),
+                subtitle: const Text(
+                  'View your running jobs, queue, and server limits.',
+                ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: showResourceUsage,
               ),
             ],
           ),
+          if (u != null && u.hasAny(Scopes.admin))
+            Section(
+              'Server',
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.admin_panel_settings_outlined),
+                  title: const Text('Server Settings'),
+                  subtitle: const Text(
+                    'Cloud connection rules, limits, email, notifications, backups, power and advanced settings.',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const ConfigurationPage(),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           Section(
             'Transfers',
             children: [
@@ -286,7 +317,9 @@ class SettingsPage extends ConsumerWidget {
               ListTile(
                 leading: const Icon(Icons.password_outlined),
                 title: const Text('Change Password'),
-                subtitle: const Text('Updates the password used for shared folders and signs out your other sessions.'),
+                subtitle: const Text(
+                  'Updates the password used for shared folders and signs out your other sessions.',
+                ),
                 onTap: () async {
                   final f = await formDialog(
                     context,
@@ -322,11 +355,21 @@ class SettingsPage extends ConsumerWidget {
                   );
                   if (t != null) {
                     await session.setTokens(t);
-                    ref.read(authProvider.notifier).updateAccountPassword(f['new']!);
+                    ref
+                        .read(authProvider.notifier)
+                        .updateAccountPassword(f['new']!);
                     final rememberedUser = session.userName;
                     if (rememberedUser != null &&
-                        await session.savedPassword(session.baseUrl, rememberedUser) != null) {
-                      await session.savePassword(session.baseUrl, rememberedUser, f['new']!);
+                        await session.savedPassword(
+                              session.baseUrl,
+                              rememberedUser,
+                            ) !=
+                            null) {
+                      await session.savePassword(
+                        session.baseUrl,
+                        rememberedUser,
+                        f['new']!,
+                      );
                     }
                     if (context.mounted) toast(context, 'Password changed.');
                   }
@@ -335,7 +378,9 @@ class SettingsPage extends ConsumerWidget {
               ListTile(
                 leading: const Icon(Icons.shield_outlined),
                 title: const Text('Two-Factor Authentication'),
-                subtitle: const Text('Use an authenticator app and recovery codes.'),
+                subtitle: const Text(
+                  'Use an authenticator app and recovery codes.',
+                ),
                 onTap: () => showDialog<void>(
                   context: context,
                   builder: (_) => _TwoFactorDialog(v: v),
@@ -437,11 +482,12 @@ Future<void> _showRecoveryCodes(
       title: const Text('Recovery Codes'),
       content: SizedBox(
         width: 420,
-        height: (MediaQuery.sizeOf(ctx).height -
-                MediaQuery.viewInsetsOf(ctx).bottom -
-                220)
-            .clamp(180.0, 520.0)
-            .toDouble(),
+        height:
+            (MediaQuery.sizeOf(ctx).height -
+                    MediaQuery.viewInsetsOf(ctx).bottom -
+                    220)
+                .clamp(180.0, 520.0)
+                .toDouble(),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -477,7 +523,10 @@ Future<void> _showRecoveryCodes(
                 child: SingleChildScrollView(
                   child: SelectableText(
                     codes.join('\n'),
-                    style: const TextStyle(fontFamily: 'monospace', height: 1.7),
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      height: 1.7,
+                    ),
                   ),
                 ),
               ),
@@ -587,7 +636,12 @@ class _TwoFactorDialogState extends State<_TwoFactorDialog> {
       context,
       'Regenerate Recovery Codes',
       [
-        const FieldSpec('password', 'Account Password', kind: 'secret', required: true),
+        const FieldSpec(
+          'password',
+          'Account Password',
+          kind: 'secret',
+          required: true,
+        ),
       ],
       ok: 'Regenerate Codes',
       intro: 'Your current recovery codes will stop working. Store the new codes somewhere safe; they are shown only once.',
@@ -608,8 +662,17 @@ class _TwoFactorDialogState extends State<_TwoFactorDialog> {
       context,
       'Disable Two-Factor Authentication',
       [
-        const FieldSpec('password', 'Account Password', kind: 'secret', required: true),
-        const FieldSpec('code', 'Authenticator or Recovery Code', required: true),
+        const FieldSpec(
+          'password',
+          'Account Password',
+          kind: 'secret',
+          required: true,
+        ),
+        const FieldSpec(
+          'code',
+          'Authenticator or Recovery Code',
+          required: true,
+        ),
       ],
       ok: 'Disable Two-Factor',
       intro: 'This removes the extra sign-in verification from your account. Enter your password and a current authenticator or recovery code to continue.',
@@ -650,7 +713,9 @@ class _TwoFactorDialogState extends State<_TwoFactorDialog> {
             ],
           ),
           const SizedBox(height: 8),
-          Text('$_remaining recovery code${_remaining == 1 ? '' : 's'} remaining.'),
+          Text(
+            '$_remaining recovery code${_remaining == 1 ? '' : 's'} remaining.',
+          ),
           const SizedBox(height: 16),
           Wrap(
             spacing: 8,
@@ -724,13 +789,15 @@ class _TwoFactorDialogState extends State<_TwoFactorDialog> {
               spacing: 8,
               children: [
                 TextButton.icon(
-                  onPressed: () => copyText(context, _secret!, 'Setup key copied.'),
+                  onPressed: () =>
+                      copyText(context, _secret!, 'Setup key copied.'),
                   icon: const Icon(Icons.copy_outlined),
                   label: const Text('Copy Setup Key'),
                 ),
                 if (_uri != null)
                   TextButton.icon(
-                    onPressed: () => copyText(context, _uri!, 'Setup link copied.'),
+                    onPressed: () =>
+                        copyText(context, _uri!, 'Setup link copied.'),
                     icon: const Icon(Icons.link),
                     label: const Text('Copy Setup Link'),
                   ),
@@ -763,11 +830,12 @@ class _TwoFactorDialogState extends State<_TwoFactorDialog> {
       insetPadding: const EdgeInsets.all(16),
       content: SizedBox(
         width: 420,
-        height: (MediaQuery.sizeOf(context).height -
-                MediaQuery.viewInsetsOf(context).bottom -
-                200)
-            .clamp(120.0, 520.0)
-            .toDouble(),
+        height:
+            (MediaQuery.sizeOf(context).height -
+                    MediaQuery.viewInsetsOf(context).bottom -
+                    200)
+                .clamp(120.0, 520.0)
+                .toDouble(),
         child: SingleChildScrollView(child: body),
       ),
       actions: [
@@ -822,12 +890,17 @@ class _ApiTokensDialogState extends State<_ApiTokensDialog> {
     try {
       final allScopes = await widget.v.scopes();
       if (!mounted) return;
-      final allowedScopes = allScopes
-          .where((scope) => widget.availableScopes.contains(scope.name))
-          .toList()
-        ..sort((a, b) => a.name.compareTo(b.name));
+      final allowedScopes =
+          allScopes
+              .where((scope) => widget.availableScopes.contains(scope.name))
+              .toList()
+            ..sort((a, b) => a.name.compareTo(b.name));
       if (allowedScopes.isEmpty) {
-        toast(context, 'No API token permissions are available for this account.', error: true);
+        toast(
+          context,
+          'No API token permissions are available for this account.',
+          error: true,
+        );
         return;
       }
 
@@ -911,6 +984,7 @@ class _ApiTokensDialogState extends State<_ApiTokensDialog> {
       if (mounted) toast(context, ApiException.from(e).message, error: true);
     }
   }
+
   Future<void> _revoke(Map<String, dynamic> token) async {
     if (!await confirm(
       context,
@@ -945,7 +1019,9 @@ class _ApiTokensDialogState extends State<_ApiTokensDialog> {
     } else if (_tokens.isEmpty) {
       body = const Padding(
         padding: EdgeInsets.symmetric(vertical: 12),
-        child: Text('No API tokens yet. Create one for a script or integration.'),
+        child: Text(
+          'No API tokens yet. Create one for a script or integration.',
+        ),
       );
     } else {
       body = SizedBox(
@@ -966,7 +1042,8 @@ class _ApiTokensDialogState extends State<_ApiTokensDialog> {
                 [
                   if (scopes.isNotEmpty) scopes,
                   if (expires != null) 'expires $expires',
-                  if (token['lastUsedAt'] != null) 'last used ${token['lastUsedAt']}',
+                  if (token['lastUsedAt'] != null)
+                    'last used ${token['lastUsedAt']}',
                 ].join(' · '),
               ),
               trailing: IconButton(
@@ -980,11 +1057,12 @@ class _ApiTokensDialogState extends State<_ApiTokensDialog> {
       );
     }
 
-    final maxHeight = (MediaQuery.sizeOf(context).height -
-            MediaQuery.viewInsetsOf(context).bottom -
-            200)
-        .clamp(160.0, 560.0)
-        .toDouble();
+    final maxHeight =
+        (MediaQuery.sizeOf(context).height -
+                MediaQuery.viewInsetsOf(context).bottom -
+                200)
+            .clamp(160.0, 560.0)
+            .toDouble();
     return AlertDialog(
       insetPadding: const EdgeInsets.all(16),
       title: const Text('API Tokens'),
@@ -1083,11 +1161,12 @@ class _CreateApiTokenDialogState extends State<_CreateApiTokenDialog> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final maxHeight = (MediaQuery.sizeOf(context).height -
-            MediaQuery.viewInsetsOf(context).bottom -
-            180)
-        .clamp(120.0, 600.0)
-        .toDouble();
+    final maxHeight =
+        (MediaQuery.sizeOf(context).height -
+                MediaQuery.viewInsetsOf(context).bottom -
+                180)
+            .clamp(120.0, 600.0)
+            .toDouble();
 
     return AlertDialog(
       title: const Text('New API Token'),
@@ -1110,10 +1189,9 @@ class _CreateApiTokenDialogState extends State<_CreateApiTokenDialog> {
                       labelText: 'Token Name',
                       hintText: 'For example, nightly backup',
                     ),
-                    validator: (value) =>
-                        value == null || value.trim().isEmpty
-                            ? 'Enter a name for this token.'
-                            : null,
+                    validator: (value) => value == null || value.trim().isEmpty
+                        ? 'Enter a name for this token.'
+                        : null,
                   ),
                   const SizedBox(height: 20),
                   Text(
@@ -1124,9 +1202,8 @@ class _CreateApiTokenDialogState extends State<_CreateApiTokenDialog> {
                   Text(
                     'Choose only the access this integration needs. '
                     'The token cannot have more permissions than your account.',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: colors.onSurfaceVariant,
-                        ),
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: colors.onSurfaceVariant),
                   ),
                   const SizedBox(height: 8),
                   for (final scope in widget.scopes)
@@ -1159,7 +1236,8 @@ class _CreateApiTokenDialogState extends State<_CreateApiTokenDialog> {
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                     decoration: const InputDecoration(
                       labelText: 'Expires In Days (Optional)',
-                      helperText: 'Leave blank for no expiration. Use 1–365 days.',
+                      helperText:
+                          'Leave blank for no expiration. Use 1–365 days.',
                     ),
                     validator: (value) {
                       final raw = value?.trim() ?? '';

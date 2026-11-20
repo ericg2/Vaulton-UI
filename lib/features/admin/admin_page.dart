@@ -9,7 +9,6 @@ import '../../core/vaulton.dart';
 import '../../core/widgets.dart';
 import '../backups/jobs_page.dart';
 import '../backups/log_widgets.dart';
-import 'configuration_page.dart';
 
 class AdminPage extends ConsumerWidget {
   const AdminPage({super.key});
@@ -24,8 +23,6 @@ class AdminPage extends ConsumerWidget {
       if (u.has(Scopes.adminLogs)) ('Logs', const _LogsTab()),
       if (u.has(Scopes.adminLogs)) ('Audit', const _AuditTab()),
       if (u.has(Scopes.adminSettings)) ('Maintenance', const _MaintenanceTab()),
-      if (u.has(Scopes.adminSettings))
-        ('Server Settings', const ConfigurationTab()),
     ];
     return DefaultTabController(
       length: tabs.length,
@@ -180,30 +177,43 @@ class _StatusTab extends ConsumerWidget {
                                 title: const Text('Backend Diagnostics'),
                                 content: SizedBox(
                                   width: 560,
-                                  height: (MediaQuery.sizeOf(dialogContext).height -
-                                          MediaQuery.viewInsetsOf(dialogContext).bottom -
-                                          220)
-                                      .clamp(160.0, 560.0)
-                                      .toDouble(),
+                                  height:
+                                      (MediaQuery.sizeOf(dialogContext).height -
+                                              MediaQuery.viewInsetsOf(
+                                                dialogContext,
+                                              ).bottom -
+                                              220)
+                                          .clamp(160.0, 560.0)
+                                          .toDouble(),
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
                                       Container(
                                         width: double.infinity,
                                         padding: const EdgeInsets.all(12),
                                         decoration: BoxDecoration(
                                           color: colors.errorContainer,
-                                          borderRadius: BorderRadius.circular(12),
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
                                         ),
                                         child: Row(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
                                           children: [
-                                            Icon(Icons.warning_amber_rounded, color: colors.onErrorContainer),
+                                            Icon(
+                                              Icons.warning_amber_rounded,
+                                              color: colors.onErrorContainer,
+                                            ),
                                             const SizedBox(width: 10),
                                             Expanded(
                                               child: Text(
                                                 'The backend reported an error. Share these details with an administrator if you need help.',
-                                                style: TextStyle(color: colors.onErrorContainer),
+                                                style: TextStyle(
+                                                  color:
+                                                      colors.onErrorContainer,
+                                                ),
                                               ),
                                             ),
                                           ],
@@ -216,12 +226,17 @@ class _StatusTab extends ConsumerWidget {
                                           padding: const EdgeInsets.all(12),
                                           decoration: BoxDecoration(
                                             color: colors.surfaceContainerHigh,
-                                            borderRadius: BorderRadius.circular(12),
+                                            borderRadius: BorderRadius.circular(
+                                              12,
+                                            ),
                                           ),
                                           child: SingleChildScrollView(
                                             child: SelectableText(
                                               backendError,
-                                              style: theme.textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
+                                              style: theme.textTheme.bodySmall
+                                                  ?.copyWith(
+                                                    fontFamily: 'monospace',
+                                                  ),
                                             ),
                                           ),
                                         ),
@@ -231,12 +246,17 @@ class _StatusTab extends ConsumerWidget {
                                 ),
                                 actions: [
                                   TextButton.icon(
-                                    onPressed: () => copyText(dialogContext, backendError, 'Diagnostics copied.'),
+                                    onPressed: () => copyText(
+                                      dialogContext,
+                                      backendError,
+                                      'Diagnostics copied.',
+                                    ),
                                     icon: const Icon(Icons.copy_outlined),
                                     label: const Text('Copy Details'),
                                   ),
                                   FilledButton(
-                                    onPressed: () => Navigator.pop(dialogContext),
+                                    onPressed: () =>
+                                        Navigator.pop(dialogContext),
                                     child: const Text('Close'),
                                   ),
                                 ],
@@ -432,15 +452,15 @@ class _UsersTabState extends ConsumerState<_UsersTab> {
           ),
         ),
         actions: [
-        TextButton(
-          onPressed: () => copyText(ctx, pw),
-          child: const Text('Copy'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(ctx),
-          child: const Text('Done'),
-        ),
-      ],
+          TextButton(
+            onPressed: () => copyText(ctx, pw),
+            child: const Text('Copy'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Done'),
+          ),
+        ],
       );
     },
   );
@@ -456,17 +476,24 @@ class _UsersTabState extends ConsumerState<_UsersTab> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, set) {
           final q = search.toLowerCase();
-          final visible = available.where((scope) =>
-              scope.name.toLowerCase().contains(q) ||
-              scope.description.toLowerCase().contains(q)).toList();
+          final visible = available
+              .where(
+                (scope) =>
+                    scope.name.toLowerCase().contains(q) ||
+                    scope.description.toLowerCase().contains(q),
+              )
+              .toList();
           return AlertDialog(
             title: Text('Permissions for ${u.userName}'),
             insetPadding: const EdgeInsets.all(16),
             content: SizedBox(
               width: 520,
-              height: (MediaQuery.sizeOf(ctx).height - MediaQuery.viewInsetsOf(ctx).bottom - 200)
-                  .clamp(140.0, 560.0)
-                  .toDouble(),
+              height:
+                  (MediaQuery.sizeOf(ctx).height -
+                          MediaQuery.viewInsetsOf(ctx).bottom -
+                          200)
+                      .clamp(140.0, 560.0)
+                      .toDouble(),
               child: Column(
                 children: [
                   TextField(
@@ -501,7 +528,8 @@ class _UsersTabState extends ConsumerState<_UsersTab> {
                             itemBuilder: (context, index) {
                               final scope = visible[index];
                               return CheckboxListTile(
-                                controlAffinity: ListTileControlAffinity.leading,
+                                controlAffinity:
+                                    ListTileControlAffinity.leading,
                                 title: Text(scope.name),
                                 subtitle: Text(scope.description),
                                 value: chosen.contains(scope.name),
@@ -1043,7 +1071,8 @@ class _AuditTabState extends ConsumerState<_AuditTab> {
           child: CursorList<Json>(
             key: _key,
             empty: 'No Audit Entries',
-            emptyHint: 'Mutating requests and sign-in attempts are recorded here.',
+            emptyHint:
+                'Mutating requests and sign-in attempts are recorded here.',
             fetch: (c) => _v.auditPage(
               cursor: c,
               user: _userFilter.isEmpty ? null : _userFilter,
@@ -1055,16 +1084,13 @@ class _AuditTabState extends ConsumerState<_AuditTab> {
               final method = '${e['method'] ?? ''}';
               return ListTile(
                 dense: true,
-                leading: Icon(
-                  switch (method) {
-                    'GET' => Icons.visibility_outlined,
-                    'POST' => Icons.add_circle_outline,
-                    'PUT' || 'PATCH' => Icons.edit_outlined,
-                    'DELETE' => Icons.delete_outline,
-                    _ => Icons.bolt_outlined,
-                  },
-                  color: bad ? cs.error : cs.primary,
-                ),
+                leading: Icon(switch (method) {
+                  'GET' => Icons.visibility_outlined,
+                  'POST' => Icons.add_circle_outline,
+                  'PUT' || 'PATCH' => Icons.edit_outlined,
+                  'DELETE' => Icons.delete_outline,
+                  _ => Icons.bolt_outlined,
+                }, color: bad ? cs.error : cs.primary),
                 title: Text(
                   '$method ${e['path']}',
                   maxLines: 1,
@@ -1142,10 +1168,8 @@ class _MaintenanceTab extends ConsumerWidget {
                       if (lastRun != null) fmtDate(lastRun),
                       if (status['lastDurationMs'] != null)
                         '${toInt(status['lastDurationMs'])} ms',
-                      if (status['lastPath'] != null)
-                        '${status['lastPath']}',
-                      if (status['lastError'] != null)
-                        '${status['lastError']}',
+                      if (status['lastPath'] != null) '${status['lastPath']}',
+                      if (status['lastError'] != null) '${status['lastError']}',
                     ].join(' · '),
                     maxLines: 4,
                     overflow: TextOverflow.ellipsis,
@@ -1233,7 +1257,6 @@ class _MaintenanceTab extends ConsumerWidget {
   }
 }
 
-
 class _NewUserDraft {
   const _NewUserDraft({
     required this.username,
@@ -1297,11 +1320,12 @@ class _NewUserDialogState extends State<_NewUserDialog> {
       title: const Text('Create User'),
       content: SizedBox(
         width: 480,
-        height: (MediaQuery.sizeOf(context).height -
-                MediaQuery.viewInsetsOf(context).bottom -
-                220)
-            .clamp(180.0, 500.0)
-            .toDouble(),
+        height:
+            (MediaQuery.sizeOf(context).height -
+                    MediaQuery.viewInsetsOf(context).bottom -
+                    220)
+                .clamp(180.0, 500.0)
+                .toDouble(),
         child: Form(
           key: _formKey,
           child: ListView(

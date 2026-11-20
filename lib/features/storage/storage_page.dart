@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/data_folder_encryption.dart';
 import 'point_validation.dart';
@@ -578,11 +579,16 @@ class _RootsTabState extends ConsumerState<RootsTab> {
 
   Future<void> _create({required bool canManageLocal}) async {
     final name = TextEditingController();
-    final cloudSchemes = typeLabels.keys
-        .where((s) => s != 'fs' &&
-            (canManageLocal || const ['gdrive', 'onedrive', 'dropbox'].contains(s)))
-        .toList()
-      ..sort();
+    final cloudSchemes =
+        typeLabels.keys
+            .where(
+              (s) =>
+                  s != 'fs' &&
+                  (canManageLocal ||
+                      const ['gdrive', 'onedrive', 'dropbox'].contains(s)),
+            )
+            .toList()
+          ..sort();
     var scheme = canManageLocal ? 'fs' : cloudSchemes.first;
     var allowData = true;
     var allowRepo = true;
@@ -747,7 +753,11 @@ class _RootsTabState extends ConsumerState<RootsTab> {
     if (details == null || !mounted) return;
 
     final selectedScheme = details['scheme'] as String;
-    final requiresOAuth = const ['gdrive', 'onedrive', 'dropbox'].contains(selectedScheme);
+    final requiresOAuth = const [
+      'gdrive',
+      'onedrive',
+      'dropbox',
+    ].contains(selectedScheme);
     final src = requiresOAuth ? null : await _sourceForm(selectedScheme, null);
     if (!requiresOAuth && (src == null || !mounted)) return;
 
@@ -803,7 +813,11 @@ class _RootsTabState extends ConsumerState<RootsTab> {
         }),
       );
       if (authorization == null || !mounted) return;
-      await _finishCloudOAuth(selectedScheme, authorization, 'Location created.');
+      await _finishCloudOAuth(
+        selectedScheme,
+        authorization,
+        'Location created.',
+      );
       return;
     }
 
@@ -829,17 +843,134 @@ class _RootsTabState extends ConsumerState<RootsTab> {
     String successMessage,
   ) async {
     final url = toStr(authorization['authorizationUrl']) ?? '';
-    if (url.isEmpty) {
-      toast(context, 'The provider authorization link was not returned.', error: true);
+    final state = toStr(authorization['state']) ?? '';
+    if (url.isEmpty || state.isEmpty) {
+      toast(
+        context,
+        'The authorization link could not be created. Try again.',
+        error: true,
+      );
       return false;
     }
+
+    // Open the provider in the browser. The callback records the code on the
+    // server, so the app can finish the connection without a copy/paste step.
+    final launched = await launchUrl(
+      Uri.parse(url),
+      mode: LaunchMode.externalApplication,
+    );
+    if (!mounted) return false;
+    if (!launched)
+      return _manualCloudOAuth(provider, url, state, successMessage);
+
+    final progress = ValueNotifier<String>('Waiting for your browser…');
+    var cancelled = false;
+    var manual = false;
+    final dialogClosed = showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: Text('Authorize ${_sourceLabel(provider)}'),
+        content: SizedBox(
+          width: 440,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Finish signing in with your provider in the browser. This window updates on its own, and Vaulton completes the connection for you.',
+              ),
+              const SizedBox(height: 16),
+              ValueListenableBuilder<String>(
+                valueListenable: progress,
+                builder: (_, text, _) => Row(
+                  children: [
+                    const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(child: Text(text)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              manual = true;
+              Navigator.pop(ctx);
+            },
+            child: const Text('Enter Code Manually'),
+          ),
+          TextButton(
+            onPressed: () {
+              cancelled = true;
+              Navigator.pop(ctx);
+            },
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+
+    var completedOk = false;
+    final deadline = DateTime.now().add(const Duration(minutes: 10));
+    while (DateTime.now().isBefore(deadline) &&
+        mounted &&
+        !cancelled &&
+        !manual) {
+      await Future<void>.delayed(const Duration(seconds: 2));
+      if (!mounted || cancelled || manual) break;
+      try {
+        final result = await _v.cloudOAuthStatus(provider, state);
+        if (toBool(result['ready'])) {
+          final created = await guarded(
+            context,
+            () => _v.completeCloudOAuth(provider, state),
+          );
+          completedOk = created != null;
+          break;
+        }
+        final error = toStr(result['error']);
+        if (error != null && error.isNotEmpty) {
+          progress.value = error;
+        } else if (toBool(result['expired'])) {
+          progress.value = 'The link expired. Start the connection again.';
+        } else {
+          progress.value = 'Still waiting for your browser…';
+        }
+      } catch (_) {
+        progress.value = 'Checking again…';
+      }
+    }
+    if (!cancelled && !manual && mounted) Navigator.of(context).pop();
+    await dialogClosed;
+    progress.dispose();
+    if (!mounted) return false;
+    if (manual) return _manualCloudOAuth(provider, url, state, successMessage);
+    if (cancelled) return false;
+    if (completedOk) {
+      _key.currentState?.refresh();
+      toast(context, successMessage);
+    } else {
+      toast(context, 'Authorization did not finish. Try again.', error: true);
+    }
+    return completedOk;
+  }
+
+  /// Fallback for devices that cannot open the browser or for manual code entry.
+  Future<bool> _manualCloudOAuth(
+    String provider,
+    String url,
+    String state,
+    String successMessage,
+  ) async {
     await Clipboard.setData(ClipboardData(text: url));
     if (!mounted) return false;
-    final state = toStr(authorization['state']) ?? '';
-    if (state.isEmpty) {
-      toast(context, 'The authorization state was not returned.', error: true);
-      return false;
-    }
     final codeController = TextEditingController();
     final code = await showDialog<String>(
       context: context,
@@ -852,7 +983,9 @@ class _RootsTabState extends ConsumerState<RootsTab> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('The authorization link has been copied. Open it in your browser, sign in with your provider, and approve Vaulton. The browser will show a one-time code. Return here and paste that code to finish. Do not share the code. Only complete this request in the Vaulton account that started it. The link expires in 10 minutes.'),
+              const Text(
+                'The authorization link has been copied. Open it in your browser, sign in with your provider, and approve Vaulton. Paste the one-time code below. Do not share it. Only complete this request in the Vaulton account that started it. The link expires in 10 minutes.',
+              ),
               const SizedBox(height: 12),
               SelectableText(url),
               const SizedBox(height: 16),
@@ -963,7 +1096,7 @@ class _RootsTabState extends ConsumerState<RootsTab> {
                           override
                               ? (capacityToBytes(custom.text, 'GiB') ?? 0)
                               : value.round(),
-                        )
+                        ),
                       ),
                     ],
                   ),
@@ -1127,7 +1260,11 @@ class _RootsTabState extends ConsumerState<RootsTab> {
       () => _v.beginCloudReconnect(provider, root.id),
     );
     if (authorization == null || !mounted) return;
-    await _finishCloudOAuth(provider, authorization, 'Cloud connection restored.');
+    await _finishCloudOAuth(
+      provider,
+      authorization,
+      'Cloud connection restored.',
+    );
   }
 
   /// Tapping a location shows what it is, who can use it, and what you can do with it.
@@ -1235,11 +1372,20 @@ class _RootsTabState extends ConsumerState<RootsTab> {
                               }
                             },
                             items: [
-                              const PopupMenuItem(value: 'edit', child: Text('Edit')),
+                              const PopupMenuItem(
+                                value: 'edit',
+                                child: Text('Edit'),
+                              ),
                               if (r.isLocal)
-                                const PopupMenuItem(value: 'share', child: Text('Share')),
+                                const PopupMenuItem(
+                                  value: 'share',
+                                  child: Text('Share'),
+                                ),
                               const PopupMenuDivider(),
-                              const PopupMenuItem(value: 'del', child: Text('Delete')),
+                              const PopupMenuItem(
+                                value: 'del',
+                                child: Text('Delete'),
+                              ),
                             ],
                           ),
                       ],
@@ -2474,7 +2620,7 @@ class _NewDataPointSheetState extends State<NewDataPointSheet> {
           builder: (dialogContext) => AlertDialog(
             title: const Text('Recovery Key Unavailable'),
             content: const Text(
-              'The folder was created, but Vaulton could not provide a recovery key. Keep the folder and unlock it with your password. Then create and save a new recovery key before relying on recovery.'
+              'The folder was created, but Vaulton could not provide a recovery key. Keep the folder and unlock it with your password. Then create and save a new recovery key before relying on recovery.',
             ),
             actions: [
               FilledButton(
@@ -2920,14 +3066,17 @@ class _RootSheetState extends State<_RootSheet> {
     _refreshError = widget.root.cloudTokenRefreshError;
     _tokenExpiresAt = widget.root.cloudTokenExpiresAt;
     if (widget.root.isPrivateCloud) {
-      widget.vaulton.root(widget.root.id).then((fresh) {
-        if (mounted) {
-          setState(() {
-            _refreshError = fresh.cloudTokenRefreshError;
-            _tokenExpiresAt = fresh.cloudTokenExpiresAt;
-          });
-        }
-      }).catchError((_) {});
+      widget.vaulton
+          .root(widget.root.id)
+          .then((fresh) {
+            if (mounted) {
+              setState(() {
+                _refreshError = fresh.cloudTokenRefreshError;
+                _tokenExpiresAt = fresh.cloudTokenExpiresAt;
+              });
+            }
+          })
+          .catchError((_) {});
     }
     if (widget.root.isOwner && widget.root.isLocal) {
       widget.vaulton
@@ -3030,8 +3179,9 @@ class _RootSheetState extends State<_RootSheet> {
               contentPadding: EdgeInsets.zero,
               leading: Icon(Icons.warning_amber_rounded, color: cs.error),
               title: const Text('Cloud Connection Needs Attention'),
-              subtitle: Text(_refreshError ??
-                  'The access token has expired. Reconnect this location to restore access.'),
+              subtitle: Text(
+                _refreshError ?? 'The access token has expired. Reconnect this location to restore access.',
+              ),
               trailing: TextButton(
                 onPressed: widget.onReconnect,
                 child: const Text('Reconnect'),
