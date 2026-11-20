@@ -7,7 +7,7 @@ This document describes the current UI behavior for private cloud connections an
 Open **Storage → Locations** and select **Add Location**.
 
 - Regular users can connect Google Drive, OneDrive, or Dropbox through the provider authorization flow.
-- The app copies the short-lived authorization URL. Open it in a browser, sign in with the provider, and approve Vaulton. The callback displays a one-time code; copy it, return to the same Vaulton account that initiated the request, paste it into the dialog, and choose **Complete Connection**.
+- The app opens the short-lived authorization URL in your browser. Sign in with the provider and approve Vaulton. The callback records the one-time code on the server and tells you to return to the app; the app detects this and finishes the connection automatically. If the browser cannot be opened, the app offers **Enter Code Manually** with a copyable link and code field.
 - Local filesystem locations and custom remote endpoints remain administrator-provisioned.
 - A cloud connection is private to its owner. Cloud roots never show Share or Manage Sharing actions.
 - Editing a cloud connection changes its Vaulton metadata only; provider credentials are write-only and are not re-submitted from the UI.
@@ -28,9 +28,17 @@ Open **Settings → Server Resources → Resource Usage** to view:
 
 Users cannot view another account's job counts or provider connection details.
 
+## Administrator cloud connection rules
+
+Open **Settings → Server Settings → Cloud Connections** (server administrators only).
+
+- **Allow Users To Add Cloud Connections** turns new personal cloud registration on or off. Existing connections keep working and can still be reconnected.
+- **Allowed Providers** chooses which of Google Drive, OneDrive, and Dropbox regular accounts may connect. A provider must also be configured on the server before it can be used.
+- **Suggested Space** and **Maximum Space** set the default and ceiling for each new cloud connection using preset tiers. Local and custom storage remains administrator-provisioned and is not affected by these rules.
+
 ## Administrator resource management
 
-Open **Administration → Configuration → Resource Governance**.
+Open **Settings → Server Settings → Resource Governance**.
 
 - **View Usage** displays per-user running/queued job counts and active API file transfers.
 - **User Overrides** selects a user and sets per-user concurrent-job, pending-job, concurrent-file-transfer, and bytes-per-second limits. Leave a value blank to inherit the server default; enter 0 for unlimited.
@@ -41,7 +49,7 @@ These are cooperative application-level limits, not OS-enforced CPU or memory qu
 
 ## Known UI limitations
 
-- The user manually copies the one-time callback code into the initiating Vaulton session. A native deep-link handoff would improve this experience.
+- When a device cannot open a browser, the user still falls back to copying the one-time callback code into the initiating Vaulton session.
 - The UI exposes refresh failures and expired-token state with an in-place reconnect action. Provider-specific consent and refresh behavior still needs live integration testing.
 - Microsoft token revocation must be completed from the provider account's app-consent settings.
 - Resource usage shows active operation counts and configured bandwidth limits, not per-transfer throughput or measured CPU/memory.
