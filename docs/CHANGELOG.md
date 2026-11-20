@@ -8,7 +8,7 @@ This file contains notes through version 1.3.2 and upcoming changes. For version
 
 - Cloud connections now open in your browser and finish automatically in the app; manual code entry remains available as a fallback.
 - Administrators can control which cloud providers regular users may connect, whether registration is allowed, and the suggested and maximum space per connection.
-- Administrators can enable adaptive transfer quality, choosing a sharing style and a minimum speed per transfer.
+- Administrators can enable adaptive transfer quality, choosing a sharing style and a minimum speed per transfer. It covers API transfers and embedded SMB reads and writes.
 - Resource usage now shows measured transfer speeds and the fair-share budget per transfer.
 - The administration System tab shows server-wide statistics from a single request.
 

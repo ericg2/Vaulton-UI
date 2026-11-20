@@ -44,7 +44,7 @@ Open **Settings → Server Settings → Transfer Quality** (server administrator
 - **Sharing Style** chooses between *Balanced* (even split) and *Strict* (keeps extra headroom so new transfers start quickly).
 - **Minimum Speed Per Transfer** prevents small transfers from stalling when many are active.
 
-This is application-level shaping inside the API process. It does not change host networking, install a host agent, or require privileged containers. It applies to API uploads and downloads; background backup jobs and Rust VFS copy/move keep their own configured limits, and the two schedulers do not share a single aggregate bucket.
+This is application-level shaping inside the API process. It does not change host networking, install a host agent, or require privileged containers. It applies to API uploads and downloads and to reads and writes over the embedded SMB shares. Background backup jobs and Rust VFS copy/move keep their own configured limits, and the two schedulers do not share a single aggregate bucket.
 
 **Settings → Server Resources → Resource Usage** now shows measured bytes per second for your account and the server, plus the current fair-share budget per transfer.
 

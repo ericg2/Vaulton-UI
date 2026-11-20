@@ -164,7 +164,7 @@ class _StatusTab extends ConsumerWidget {
                               const Icon(Icons.insights_outlined),
                               const SizedBox(width: 8),
                               Text(
-                                'Server At A Glance',
+                                'Server Statistics',
                                 style: Theme.of(ctx).textTheme.titleMedium,
                               ),
                             ],
