@@ -9,6 +9,7 @@ import 'package:vaulton/core/scopes.dart';
 import 'package:vaulton/core/session.dart';
 import 'package:vaulton/core/vaulton.dart';
 import 'package:vaulton/features/admin/admin_page.dart';
+import 'package:vaulton/features/admin/configuration_page.dart';
 import 'package:vaulton/features/auth/login_page.dart';
 import 'package:vaulton/features/backups/jobs_page.dart';
 import 'package:vaulton/features/dashboard/dashboard_page.dart';
@@ -159,17 +160,36 @@ class _FakeVaulton extends Vaulton {
     'status': 'Healthy',
     'totalDurationMs': 4.2,
     'checks': [
-      {'name': 'database', 'status': 'Healthy', 'description': 'Database is reachable.', 'data': null},
-      {'name': 'storage-backend', 'status': 'Healthy', 'description': null, 'data': null},
+      {
+        'name': 'database',
+        'status': 'Healthy',
+        'description': 'Database is reachable.',
+        'data': null,
+      },
+      {
+        'name': 'storage-backend',
+        'status': 'Healthy',
+        'description': null,
+        'data': null,
+      },
       {
         'name': 'disk-space',
         'status': 'Healthy',
         'description': 'Disk space is above the configured thresholds.',
         'data': {
-          '/data': {'freeBytes': 120 * 1024 * 1024 * 1024, 'totalBytes': 500 * 1024 * 1024 * 1024, 'freePercent': 24.0},
+          '/data': {
+            'freeBytes': 120 * 1024 * 1024 * 1024,
+            'totalBytes': 500 * 1024 * 1024 * 1024,
+            'freePercent': 24.0,
+          },
         },
       },
-      {'name': 'smb', 'status': 'Healthy', 'description': 'SMB is disabled.', 'data': null},
+      {
+        'name': 'smb',
+        'status': 'Healthy',
+        'description': 'SMB is disabled.',
+        'data': null,
+      },
     ],
   };
 
@@ -317,20 +337,23 @@ void main() {
       expect(find.textContaining('No data folders yet.'), findsOneWidget);
     });
 
-    testWidgets('files stale saved selection falls back to an existing folder', (tester) async {
-      await pumpScreen(
-        tester,
-        const FilesPage(),
-        _FakeVaulton(points: [_point('p2', 'Media')]),
-        prefs: {'lastPointId': 'deleted-point'},
-      );
+    testWidgets(
+      'files stale saved selection falls back to an existing folder',
+      (tester) async {
+        await pumpScreen(
+          tester,
+          const FilesPage(),
+          _FakeVaulton(points: [_point('p2', 'Media')]),
+          prefs: {'lastPointId': 'deleted-point'},
+        );
 
-      final pointSelector = tester.widget<DropdownButton<String>>(
-        find.byType(DropdownButton<String>).first,
-      );
-      expect(pointSelector.value, 'p2');
-      expect(find.textContaining('No data folders yet.'), findsNothing);
-    });
+        final pointSelector = tester.widget<DropdownButton<String>>(
+          find.byType(DropdownButton<String>).first,
+        );
+        expect(pointSelector.value, 'p2');
+        expect(find.textContaining('No data folders yet.'), findsNothing);
+      },
+    );
 
     testWidgets('files populated fits', (tester) async {
       final api = _FakeVaulton(
@@ -471,7 +494,15 @@ void main() {
       await pumpScreen(tester, const AdminPage(), _FakeVaulton());
 
       expect(find.text('Administration'), findsOneWidget);
-      for (final tab in ['System', 'Users', 'All Jobs', 'VFS', 'Logs', 'Audit', 'Maintenance', 'Server Settings']) {
+      for (final tab in [
+        'System',
+        'Users',
+        'All Jobs',
+        'VFS',
+        'Logs',
+        'Audit',
+        'Maintenance',
+      ]) {
         await tapTab(tester, tab);
       }
     });
@@ -481,11 +512,10 @@ void main() {
       (tester) async {
         await pumpScreen(
           tester,
-          const AdminPage(),
+          const ConfigurationPage(),
           _FakeVaulton(failSettings: true),
         );
 
-        await tapTab(tester, 'Server Settings');
         expect(find.text('Try Again'), findsOneWidget);
         await tester.tap(find.text('Try Again'));
         await tester.pump();
