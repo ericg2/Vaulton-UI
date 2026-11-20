@@ -33,19 +33,22 @@ class _BenchVaulton extends Vaulton {
     String? search,
     String? cursor,
     int limit = 100,
-  }) async =>
-      Paged([
-        for (var i = 0; i < nPoints; i++)
-          Point(
-            id: 'd$i',
-            rootId: 'r0',
-            name: 'Data Folder $i',
-            maxBytes: 10 * 1024 * 1024 * 1024,
-            usedBytes: 1024 * 1024 * 1024 * (i + 1),
-            isReady: true,
-            isError: i % 17 == 0,
-          ),
-      ], null, false);
+  }) async => Paged(
+    [
+      for (var i = 0; i < nPoints; i++)
+        Point(
+          id: 'd$i',
+          rootId: 'r0',
+          name: 'Data Folder $i',
+          maxBytes: 10 * 1024 * 1024 * 1024,
+          usedBytes: 1024 * 1024 * 1024 * (i + 1),
+          isReady: true,
+          isError: i % 17 == 0,
+        ),
+    ],
+    null,
+    false,
+  );
 
   @override
   Future<Paged<Point>> repos({
@@ -53,40 +56,46 @@ class _BenchVaulton extends Vaulton {
     String? search,
     String? cursor,
     int limit = 100,
-  }) async =>
-      Paged([
-        for (var i = 0; i < nPoints; i++)
-          Point(
-            id: 'v$i',
-            rootId: 'r0',
-            name: 'Backup Vault $i',
-            maxBytes: 10 * 1024 * 1024 * 1024,
-            usedBytes: 1024 * 1024 * 1024 * (i + 1),
-            isReady: true,
-            isError: false,
-          ),
-      ], null, false);
+  }) async => Paged(
+    [
+      for (var i = 0; i < nPoints; i++)
+        Point(
+          id: 'v$i',
+          rootId: 'r0',
+          name: 'Backup Vault $i',
+          maxBytes: 10 * 1024 * 1024 * 1024,
+          usedBytes: 1024 * 1024 * 1024 * (i + 1),
+          isReady: true,
+          isError: false,
+        ),
+    ],
+    null,
+    false,
+  );
 
   @override
   Future<Paged<Root>> roots({
     String? search,
     String? cursor,
     int limit = 50,
-  }) async =>
-      Paged([
-        for (var i = 0; i < nRoots; i++)
-          Root(
-            id: 'r$i',
-            name: 'Location $i',
-            userName: 'tester',
-            maxBytes: 100 * 1024 * 1024 * 1024,
-            allocatedBytes: 10 * 1024 * 1024 * 1024,
-            freeBytes: 90 * 1024 * 1024 * 1024,
-            isDataAllowed: true,
-            isRepoAllowed: true,
-            isOwner: true,
-          ),
-      ], null, false);
+  }) async => Paged(
+    [
+      for (var i = 0; i < nRoots; i++)
+        Root(
+          id: 'r$i',
+          name: 'Location $i',
+          userName: 'tester',
+          maxBytes: 100 * 1024 * 1024 * 1024,
+          allocatedBytes: 10 * 1024 * 1024 * 1024,
+          freeBytes: 90 * 1024 * 1024 * 1024,
+          isDataAllowed: true,
+          isRepoAllowed: true,
+          isOwner: true,
+        ),
+    ],
+    null,
+    false,
+  );
 
   @override
   Future<Paged<Node>> list(
@@ -97,16 +106,19 @@ class _BenchVaulton extends Vaulton {
     String? cursor,
     int limit = 100,
     String order = 'Asc',
-  }) async =>
-      Paged([
-        for (var i = 0; i < nNodes; i++)
-          Node(
-            name: 'File $i.txt',
-            isDir: i % 5 == 0,
-            bytes: 1024 * (i + 1),
-            modified: DateTime(2026, 1, 1),
-          ),
-      ], null, false);
+  }) async => Paged(
+    [
+      for (var i = 0; i < nNodes; i++)
+        Node(
+          name: 'File $i.txt',
+          isDir: i % 5 == 0,
+          bytes: 1024 * (i + 1),
+          modified: DateTime(2026, 1, 1),
+        ),
+    ],
+    null,
+    false,
+  );
 
   @override
   Future<Paged<RepoJob>> jobs({
@@ -119,24 +131,27 @@ class _BenchVaulton extends Vaulton {
     String order = 'Desc',
     bool admin = false,
     String? userName,
-  }) async =>
-      Paged([
-        for (var i = 0; i < nJobs; i++)
-          RepoJob(
-            id: 'j$i',
-            repoId: 'v0',
-            dataId: 'd0',
-            options: const {'path': '/'},
-            kindRaw: 'backup',
-            statusRaw: i.isEven ? 'Succeeded' : 'Running',
-            createdAt: DateTime(2026, 1, 1),
-            startDate: DateTime(2026, 1, 1),
-            endDate: DateTime(2026, 1, 1, 1),
-            success: true,
-            stages: const [],
-            messages: const [],
-          ),
-      ], null, false);
+  }) async => Paged(
+    [
+      for (var i = 0; i < nJobs; i++)
+        RepoJob(
+          id: 'j$i',
+          repoId: 'v0',
+          dataId: 'd0',
+          options: const {'path': '/'},
+          kindRaw: 'backup',
+          statusRaw: i.isEven ? 'Succeeded' : 'Running',
+          createdAt: DateTime(2026, 1, 1),
+          startDate: DateTime(2026, 1, 1),
+          endDate: DateTime(2026, 1, 1, 1),
+          success: true,
+          stages: const [],
+          messages: const [],
+        ),
+    ],
+    null,
+    false,
+  );
 
   @override
   Future<Paged<Msg>> inbox({
@@ -145,20 +160,23 @@ class _BenchVaulton extends Vaulton {
     String? search,
     String? cursor,
     int limit = 50,
-  }) async =>
-      Paged([
-        for (var i = 0; i < nMsgs; i++)
-          Msg(
-            id: 'm$i',
-            sender: 'someone@example.com',
-            recipient: 'tester',
-            subject: 'Message $i',
-            preview: 'This is the preview of message $i.',
-            isSystem: false,
-            createdAt: DateTime(2026, 1, 1),
-            isRead: i.isEven,
-          ),
-      ], null, false);
+  }) async => Paged(
+    [
+      for (var i = 0; i < nMsgs; i++)
+        Msg(
+          id: 'm$i',
+          sender: 'someone@example.com',
+          recipient: 'tester',
+          subject: 'Message $i',
+          preview: 'This is the preview of message $i.',
+          isSystem: false,
+          createdAt: DateTime(2026, 1, 1),
+          isRead: i.isEven,
+        ),
+    ],
+    null,
+    false,
+  );
 
   @override
   Future<Paged<Msg>> sent({
@@ -166,47 +184,50 @@ class _BenchVaulton extends Vaulton {
     String? search,
     String? cursor,
     int limit = 50,
-  }) async =>
-      inbox();
+  }) async => inbox();
 
   @override
   Future<Json> status() async => {
-        'version': 'test',
-        'environment': 'test',
-        'backendReachable': true,
-        'uptimeSeconds': 61,
-      };
+    'version': 'test',
+    'environment': 'test',
+    'backendReachable': true,
+    'uptimeSeconds': 61,
+  };
 
   @override
   Future<Json> healthStatus() async => {
-        'status': 'Healthy',
-        'checks': [
-          for (var i = 0; i < 4; i++)
-            {'name': 'check-$i', 'status': 'Healthy', 'description': 'Check $i is healthy'},
-        ],
-      };
+    'status': 'Healthy',
+    'checks': [
+      for (var i = 0; i < 4; i++)
+        {
+          'name': 'check-$i',
+          'status': 'Healthy',
+          'description': 'Check $i is healthy',
+        },
+    ],
+  };
 
   @override
   Future<int> unreadCount() async => 0;
 }
 
 UserAccount _user() => UserAccount(
-      id: 'u1',
-      userName: 'tester',
-      firstName: 'Test',
-      lastName: 'User',
-      scopes: const [
-        Scopes.jobsManage,
-        Scopes.adminLogs,
-        Scopes.adminSettings,
-        Scopes.rootsManage,
-        Scopes.serverPower,
-        Scopes.messagesBroadcast,
-      ],
-      mustChangePassword: false,
-      isLockedOut: false,
-      emailNotifications: false,
-    );
+  id: 'u1',
+  userName: 'tester',
+  firstName: 'Test',
+  lastName: 'User',
+  scopes: const [
+    Scopes.jobsManage,
+    Scopes.adminLogs,
+    Scopes.adminSettings,
+    Scopes.rootsManage,
+    Scopes.serverPower,
+    Scopes.messagesBroadcast,
+  ],
+  mustChangePassword: false,
+  isLockedOut: false,
+  emailNotifications: false,
+);
 
 void main() {
   Future<void> pumpScreen(
@@ -223,7 +244,9 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          prefsProvider.overrideWithValue(await SharedPreferences.getInstance()),
+          prefsProvider.overrideWithValue(
+            await SharedPreferences.getInstance(),
+          ),
           sessionProvider.overrideWithValue(SessionStore()),
           vaultonProvider.overrideWithValue(_BenchVaulton()),
           userProvider.overrideWithValue(_user()),
@@ -266,9 +289,15 @@ void main() {
 
   /// How far the list actually moved, so a benchmark run that did not scroll
   /// cannot look fast.
-  double scrollOffset(WidgetTester tester) => verticalScroller(tester).position.pixels;
+  double scrollOffset(WidgetTester tester) =>
+      verticalScroller(tester).position.pixels;
 
-  Future<void> report(WidgetTester tester, String name, int ms, double moved) async {
+  Future<void> report(
+    WidgetTester tester,
+    String name,
+    int ms,
+    double moved,
+  ) async {
     debugPrint(
       'SCROLL $name: $ms ms / 20 frames, moved ${moved.round()}px, '
       'widgets=${tester.allWidgets.length}',
@@ -285,7 +314,7 @@ void main() {
   });
 
   testWidgets('storage list scroll cost', (tester) async {
-    await pumpScreen(tester, const StoragePage(initialTab: 0));
+    await pumpScreen(tester, const StoragePage());
     expect(tester.takeException(), isNull);
     final before = scrollOffset(tester);
     final ms = await measureScroll(tester);
@@ -331,12 +360,20 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
     }
     sw.stop();
-    debugPrint('SCROLL activity + polling: ${sw.elapsedMilliseconds} ms / 30 frames');
+    debugPrint(
+      'SCROLL activity + polling: ${sw.elapsedMilliseconds} ms / 30 frames',
+    );
     expect(tester.takeException(), isNull);
   });
 
   testWidgets('files list scroll cost with a large folder', (tester) async {
-    final api = _BenchVaulton(nPoints: 400, nNodes: 800, nJobs: 200, nMsgs: 200, nRoots: 20);
+    final api = _BenchVaulton(
+      nPoints: 400,
+      nNodes: 800,
+      nJobs: 200,
+      nMsgs: 200,
+      nRoots: 20,
+    );
     tester.view.physicalSize = const Size(1280, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -345,7 +382,9 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          prefsProvider.overrideWithValue(await SharedPreferences.getInstance()),
+          prefsProvider.overrideWithValue(
+            await SharedPreferences.getInstance(),
+          ),
           sessionProvider.overrideWithValue(SessionStore()),
           vaultonProvider.overrideWithValue(api),
           userProvider.overrideWithValue(_user()),

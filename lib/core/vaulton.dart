@@ -524,8 +524,9 @@ class Vaulton {
       );
       for (final job in page.items) {
         if (job.snapshotId == snapshotId ||
-            job.options['snapshotId'] == snapshotId)
+            job.options['snapshotId'] == snapshotId) {
           return job;
+        }
       }
       cursor = page.hasMore ? page.nextCursor : null;
     } while (cursor != null);
@@ -810,8 +811,9 @@ class Vaulton {
         queryParameters: {'path': path},
         options: Options(validateStatus: (s) => s != null && s < 500),
       );
-      if (r.statusCode == 200)
+      if (r.statusCode == 200) {
         return int.tryParse(r.headers.value('content-length') ?? '');
+      }
       return null;
     } catch (_) {
       return null;

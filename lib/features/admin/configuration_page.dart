@@ -140,8 +140,9 @@ class _ConfigurationTabState extends ConsumerState<ConfigurationTab> {
     String nearestPreset(int bytes) {
       var best = presets.entries.first;
       for (final entry in presets.entries) {
-        if ((entry.value - bytes).abs() < (best.value - bytes).abs())
+        if ((entry.value - bytes).abs() < (best.value - bytes).abs()) {
           best = entry;
+        }
       }
       return best.key;
     }
@@ -596,8 +597,9 @@ class _ConfigurationTabState extends ConsumerState<ConfigurationTab> {
       cursor = page.nextCursor;
     } while (cursor != null);
     if (!mounted) return;
-    if (users.isEmpty)
+    if (users.isEmpty) {
       return toast(context, 'There are no user accounts to configure.');
+    }
 
     final selection = await formDialog(
       context,
@@ -721,8 +723,9 @@ class _ConfigurationTabState extends ConsumerState<ConfigurationTab> {
     String rate(dynamic value) {
       final bytes = (value as num? ?? 0).toInt();
       if (bytes == 0) return 'Unlimited';
-      if (bytes >= 1048576)
+      if (bytes >= 1048576) {
         return '${(bytes / 1048576).toStringAsFixed(1)} MiB/s';
+      }
       if (bytes >= 1024) return '${(bytes / 1024).toStringAsFixed(1)} KiB/s';
       return '$bytes B/s';
     }

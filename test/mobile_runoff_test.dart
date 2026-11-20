@@ -384,7 +384,9 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('storage tabs fit', (tester) async {
+    testWidgets('storage groups folders and vaults under their location', (
+      tester,
+    ) async {
       await pumpScreen(
         tester,
         const StoragePage(),
@@ -417,9 +419,11 @@ void main() {
         ),
       );
 
-      expect(find.text('Data Folders'), findsOneWidget);
-      await tapTab(tester, 'Backup Vaults');
-      await tapTab(tester, 'Locations');
+      expect(find.text('Storage'), findsOneWidget);
+      expect(find.text('Local Disk'), findsOneWidget);
+      expect(find.text('Shared Team Drive With A Long Name'), findsOneWidget);
+      // The folder from the fake backend appears nested under its location.
+      expect(find.text('Docs'), findsWidgets);
       // Shared locations report consumed space (max minus free), not free.
       expect(find.textContaining('Available to you:'), findsOneWidget);
     });

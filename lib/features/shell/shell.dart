@@ -43,7 +43,6 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   int _index = 0;
   String? _selectedLabel = 'Dashboard';
   bool _wasWide = true;
-  int _storageTab = 0;
   final _visited = <int>{0};
   final PageController _pages = PageController();
   late final AppLifecycleListener _life;
@@ -102,7 +101,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  const Text('Minimize Vaulton to keep transfers running in the background. Choose Quit to close now and resume them next time.'),
+                  const Text(
+                    'Minimize Vaulton to keep transfers running in the background. Choose Quit to close now and resume them next time.',
+                  ),
                 ],
               ),
             ),
@@ -131,19 +132,8 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     super.dispose();
   }
 
-  // Phone pages: 0 Dashboard, 1 Files, 2 Transfers, 3-5 Storage tabs, 6 More.
-  int _pageForNav(int nav) => nav < 3 ? nav : (nav == 3 ? 3 + _storageTab : 6);
-  int _navForPage(int page) => page < 3 ? page : (page < 6 ? 3 : 4);
-
-  /// True when the given phone page is the one on screen.
-  ///
-  /// Off-screen pages stop their animations and their background polling, the
-  /// same way the wide layout does.
-  bool _phonePageActive(int page) {
-    if (page < 3) return page == _index;
-    if (page < 6) return _index == 3 && page == 3 + _storageTab;
-    return _index == 4;
-  }
+  // Phone pages: 0 Dashboard, 1 Files, 2 Transfers, 3 Storage, 4 More.
+  bool _phonePageActive(int page) => page == _index;
 
   /// Switches tab. On phones the page slides, so taps and swipes feel the same.
   void _select(int i, {String? label, bool isMore = false}) {
@@ -153,7 +143,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       _selectedLabel = isMore ? null : label;
       _visited.add(i);
     });
-    if (_pages.hasClients && from != i) _animateToPage(_pageForNav(i));
+    if (_pages.hasClients && from != i) _animateToPage(i);
   }
 
   void _animateToPage(int target) {
@@ -170,27 +160,13 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     }
   }
 
-  void _selectStorageTab(int sub) {
-    _storageTab = sub;
-    if (_pages.hasClients) _animateToPage(3 + sub);
-  }
-
   void _goto(String label, List<_Dest> dests, bool wide) {
-    if (label == 'Data Folders' || label == 'Backup Vaults' || label == 'Locations') {
-      _storageTab = label == 'Data Folders' ? 0 : (label == 'Backup Vaults' ? 1 : 2);
-      final storage = dests.indexWhere((d) => d.label == 'Storage');
-      if (storage >= 0) {
-        if (wide) {
-          _select(storage, label: dests[storage].label);
-        } else if (_index == storage) {
-          _selectStorageTab(_storageTab);
-        } else {
-          _select(storage, label: dests[storage].label);
-        }
-      }
-      return;
-    }
-    final i = dests.indexWhere((d) => d.label == label);
+    // Dashboard shortcuts for folders, vaults and locations all lead to one
+    // Storage screen, where those items are grouped by location.
+    final target = label == 'Data Folders' || label == 'Backup Vaults'
+        ? 'Storage'
+        : label;
+    final i = dests.indexWhere((d) => d.label == target);
     if (i < 0) return;
     if (wide || i < 4) {
       _select(i, label: dests[i].label);
@@ -229,7 +205,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       'Storage',
       Icons.storage_outlined,
       Icons.storage,
-      () => StoragePage(key: ValueKey(_storageTab), initialTab: _storageTab),
+      () => const StoragePage(),
     ),
     if (u.has(Scopes.jobsManage))
       _Dest(
@@ -323,9 +299,10 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
     // Resized from a wide layout to a phone layout: land on the matching page.
     if (!wide && _wasWide) {
-      final target = _pageForNav(effectiveIndex);
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _pages.hasClients) _pages.jumpToPage(target);
+        if (mounted && _pages.hasClients) {
+          _pages.jumpToPage(effectiveIndex.clamp(0, 4).toInt());
+        }
       });
     }
     _wasWide = wide;
@@ -391,60 +368,38 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       );
     }
 
-    // Phones: 4 main tabs plus "More". Pages slide with your finger and snap into place.
+    // Phones: four main tabs plus "More". Storage is a single page, so the
+    // dashboard shortcuts and the bottom bar all lead to the same place.
     final primary = dests.take(4).toList();
     final rest = dests.skip(4).toList();
     final onMore = effectiveIndex == 4;
     return _withAndroidBack(
       Scaffold(
-        body: Stack(
+        body: PageView(
+          controller: _pages,
+          onPageChanged: (page) {
+            setState(() {
+              _index = page;
+              _selectedLabel = page < primary.length
+                  ? primary[page].label
+                  : null;
+              _visited.add(page);
+            });
+          },
           children: [
-            Positioned.fill(
-              child: PageView(
-                controller: _pages,
-                onPageChanged: (page) {
-                  final nav = _navForPage(page);
-                  setState(() {
-                    _index = nav;
-                    if (page >= 3 && page <= 5) _storageTab = page - 3;
-                    _selectedLabel = nav < primary.length
-                        ? primary[nav].label
-                        : null;
-                    _visited.add(nav);
-                  });
-                },
-                children: [
-                  for (var i = 0; i < 3; i++)
-                    TickerMode(
-                      enabled: _phonePageActive(i),
-                      child: _KeepAlive(child: dests[i].build()),
-                    ),
-                  for (var i = 0; i < 3; i++)
-                    TickerMode(
-                      enabled: _phonePageActive(3 + i),
-                      child: _KeepAlive(child: StorageSection(index: i)),
-                    ),
-                  TickerMode(
-                    enabled: _phonePageActive(6),
-                    child: _KeepAlive(
-                      child: _MorePage(
-                        items: rest,
-                        onSignOut: () => signOutFlow(context, ref),
-                        onOpen: _openMoreDestination,
-                      ),
-                    ),
-                  ),
-                ],
+            for (var i = 0; i < 4; i++)
+              TickerMode(
+                enabled: _phonePageActive(i),
+                child: _KeepAlive(child: dests[i].build()),
               ),
-            ),
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: StorageHeader(
-                pages: _pages,
-                basePage: 3,
-                onSelect: _selectStorageTab,
+            TickerMode(
+              enabled: _phonePageActive(4),
+              child: _KeepAlive(
+                child: _MorePage(
+                  items: rest,
+                  onSignOut: () => signOutFlow(context, ref),
+                  onOpen: _openMoreDestination,
+                ),
               ),
             ),
           ],

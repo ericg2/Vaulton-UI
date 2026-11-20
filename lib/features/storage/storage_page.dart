@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,199 +23,47 @@ import '../transfers/transfer_manager.dart';
 import 'root_shares_page.dart';
 import 'share_logic.dart';
 
-/// Desktop / wide layout: a normal tabbed page.
+/// One Storage destination: locations with their data folders and backup
+/// vaults shown together, so related items are never on separate screens.
 class StoragePage extends StatelessWidget {
-  const StoragePage({super.key, this.initialTab = 0});
-  final int initialTab;
+  const StoragePage({super.key});
+
   @override
-  Widget build(BuildContext context) => DefaultTabController(
-    length: 3,
-    initialIndex: initialTab.clamp(0, 2).toInt(),
-    child: Scaffold(
-      appBar: AppBar(
-        title: const Text('Storage'),
-        bottom: const TabBar(
-          tabs: [
-            Tab(text: 'Data Folders'),
-            Tab(text: 'Backup Vaults'),
-            Tab(text: 'Locations'),
-          ],
-        ),
-      ),
-      body: TabBarView(
-        children: [
-          const TabVisibility(index: 0, child: PointsTab(repo: false)),
-          const TabVisibility(index: 1, child: PointsTab(repo: true)),
-          const TabVisibility(index: 2, child: RootsTab()),
-        ],
-      ),
-    ),
-  );
+  Widget build(BuildContext context) => const RootsTab();
 }
 
-/// Height of the fixed Storage header (status bar + toolbar + tab strip).
-double storageHeaderHeight(BuildContext context) =>
-    MediaQuery.paddingOf(context).top + kToolbarHeight + 48;
-
-/// Phone layout: each storage tab is its own page in the shell's PageView, so one
-/// continuous swipe moves Dashboard > Files > Transfers > Data Folders > Backup Vaults >
-/// Locations > More. The header is NOT part of the page: the shell draws one shared
-/// [StorageHeader] that stays put while the three tab bodies slide underneath it.
-class StorageSection extends StatelessWidget {
-  const StorageSection({super.key, required this.index});
-  final int index;
-  @override
-  Widget build(BuildContext context) => MediaQuery.removePadding(
-    context: context,
-    removeTop: true,
-    child: Padding(
-      padding: EdgeInsets.only(top: storageHeaderHeight(context)),
-      child: switch (index) {
-        0 => const PointsTab(repo: false),
-        1 => const PointsTab(repo: true),
-        _ => const RootsTab(),
-      },
-    ),
-  );
-}
-
-/// Shared header for the three storage pages. It slides in/out with the page swipe
-/// while moving between the storage pages and the neighbouring pages, but stays fixed
-/// while swiping between the storage tabs themselves.
-class StorageHeader extends StatelessWidget {
-  const StorageHeader({
-    super.key,
-    required this.pages,
-    required this.basePage,
-    required this.onSelect,
-  });
-  final PageController pages;
-  final int basePage;
-  final ValueChanged<int> onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    final width = MediaQuery.sizeOf(context).width;
-    final height = storageHeaderHeight(context);
-    return AnimatedBuilder(
-      animation: pages,
-      builder: (context, child) {
-        var p = pages.initialPage.toDouble();
-        if (pages.hasClients && pages.position.haveDimensions) {
-          p = pages.page ?? p;
-        }
-        final first = basePage.toDouble(), last = basePage + 2.0;
-        final dx = p < first
-            ? (first - p) * width
-            : (p > last ? -(p - last) * width : 0.0);
-        if (dx.abs() >= width) return const SizedBox.shrink();
-        return Transform.translate(offset: Offset(dx, 0), child: child);
-      },
-      child: SizedBox(
-        height: height,
-        width: width,
-        child: Material(
-          color: Theme.of(context).colorScheme.surface,
-          child: AppBar(
-            title: const Text('Storage'),
-            bottom: PreferredSize(
-              preferredSize: const Size.fromHeight(48),
-              child: StorageTabStrip(
-                pages: pages,
-                basePage: basePage,
-                onSelect: onSelect,
-              ),
-            ),
-          ),
-        ),
+/// Opens a folder or vault from the grouped Storage list. Encrypted Data
+/// Folders must be unlocked before their files can be shown.
+void openPointFromStorage(
+  BuildContext ctx,
+  WidgetRef ref,
+  Point point, {
+  required bool repo,
+}) {
+  if (repo) {
+    Navigator.push(
+      ctx,
+      MaterialPageRoute(
+        builder: (_) => RepoPage(repoId: point.id, repo: point),
       ),
     );
+    return;
   }
-}
-
-/// Tab strip whose indicator follows the finger while the shell's pages are swiped.
-class StorageTabStrip extends StatelessWidget {
-  const StorageTabStrip({
-    super.key,
-    required this.pages,
-    required this.basePage,
-    required this.onSelect,
-  });
-  final PageController pages;
-  final int basePage;
-  final ValueChanged<int> onSelect;
-  static const _labels = ['Data Folders', 'Backup Vaults', 'Locations'];
-
-  double _position() {
-    if (!pages.hasClients || !pages.position.haveDimensions) {
-      return pages.initialPage.toDouble();
-    }
-    return pages.page ?? pages.initialPage.toDouble();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return SizedBox(
-      height: 48,
-      child: AnimatedBuilder(
-        animation: pages,
-        builder: (context, _) {
-          final t = (_position() - basePage).clamp(0.0, 2.0);
-          return LayoutBuilder(
-            builder: (context, box) {
-              final w = box.maxWidth / 3;
-              const barW = 56.0;
-              return Stack(
-                children: [
-                  Row(
-                    children: [
-                      for (var i = 0; i < 3; i++)
-                        SizedBox(
-                          width: w,
-                          child: InkWell(
-                            onTap: () => onSelect(i),
-                            child: Center(
-                              child: Text(
-                                _labels[i],
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.titleSmall
-                                    ?.copyWith(
-                                      color: Color.lerp(
-                                        cs.onSurfaceVariant,
-                                        cs.primary,
-                                        (1 - (t - i).abs()).clamp(0.0, 1.0),
-                                      ),
-                                    ),
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                  Positioned(
-                    left: t * w + (w - barW) / 2,
-                    bottom: 0,
-                    child: Container(
-                      width: barW,
-                      height: 3,
-                      decoration: BoxDecoration(
-                        color: cs.primary,
-                        borderRadius: const BorderRadius.vertical(
-                          top: Radius.circular(3),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              );
-            },
-          );
-        },
-      ),
+  if (point.isUnlocked) {
+    Navigator.push(
+      ctx,
+      MaterialPageRoute(builder: (_) => FilesPage(initialPointId: point.id)),
     );
+    return;
   }
+  unawaited(
+    unlockDataFolderWithPrompt(
+      ctx,
+      vaulton: ref.read(vaultonProvider),
+      point: point,
+      accountPassword: ref.read(authProvider.notifier).accountPassword,
+    ),
+  );
 }
 
 // ================================================================== ROOTS
@@ -269,6 +119,70 @@ class RootsTab extends ConsumerStatefulWidget {
 class _RootsTabState extends ConsumerState<RootsTab> {
   final _key = GlobalKey<CursorListState<Root>>();
   Vaulton get _v => ref.read(vaultonProvider);
+
+  /// Folders and vaults grouped by their location, so one screen can show the
+  /// whole storage hierarchy without sending the user to separate tab pages.
+  Map<String, List<Point>> _dataByRoot = const {};
+  Map<String, List<Point>> _repoByRoot = const {};
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPoints();
+  }
+
+  Future<void> _loadPoints() async {
+    try {
+      final data = await _v.datas(limit: 500);
+      final repos = await _v.repos(limit: 500);
+      if (!mounted) return;
+      setState(() {
+        _dataByRoot = _group(data.items);
+        _repoByRoot = _group(repos.items);
+      });
+    } catch (_) {
+      // The location list still works; points appear on the next refresh.
+    }
+  }
+
+  static Map<String, List<Point>> _group(List<Point> points) {
+    final grouped = <String, List<Point>>{};
+    for (final point in points) {
+      grouped.putIfAbsent(point.rootId, () => []).add(point);
+    }
+    return grouped;
+  }
+
+  /// Creates a folder or vault directly on [root] without changing screens.
+  Future<void> _createPoint(Root root, {required bool repo}) async {
+    if (repo ? !root.isRepoAllowed : !root.isDataAllowed) return;
+    var encryptionEnabled = false;
+    if (!repo) {
+      try {
+        encryptionEnabled = await _v.dataFolderEncryptionEnabled();
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    final created = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      constraints: const BoxConstraints(maxWidth: 640),
+      builder: (_) => NewDataPointSheet(
+        repo: repo,
+        roots: [root],
+        vaulton: _v,
+        encryptionEnabled: encryptionEnabled,
+        accountPassword: ref.read(authProvider.notifier).accountPassword,
+      ),
+    );
+    if (created == true && mounted) {
+      await _loadPoints();
+      _key.currentState?.silentRefresh(force: true);
+      notifyPointsChanged(ref);
+    }
+  }
 
   Future<String?> _pickLocalPath(String? initialPath) async {
     Json? current;
@@ -860,8 +774,9 @@ class _RootsTabState extends ConsumerState<RootsTab> {
       mode: LaunchMode.externalApplication,
     );
     if (!mounted) return false;
-    if (!launched)
+    if (!launched) {
       return _manualCloudOAuth(provider, url, state, successMessage);
+    }
 
     final progress = ValueNotifier<String>('Waiting for your browser…');
     var cancelled = false;
@@ -1307,6 +1222,107 @@ class _RootsTabState extends ConsumerState<RootsTab> {
     _key.currentState?.refresh();
   }
 
+  Widget _groupHeader(
+    BuildContext ctx,
+    String label,
+    VoidCallback? onAdd,
+  ) => Padding(
+    padding: const EdgeInsets.only(top: 8, bottom: 2),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(ctx).textTheme.labelLarge
+                ?.copyWith(color: Theme.of(ctx).colorScheme.primary),
+          ),
+        ),
+        if (onAdd != null)
+          InkWell(
+            onTap: onAdd,
+            borderRadius: BorderRadius.circular(12),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.add, size: 16),
+                  const SizedBox(width: 2),
+                  Text(
+                    'New',
+                    style: Theme.of(ctx).textTheme.labelMedium
+                        ?.copyWith(color: Theme.of(ctx).colorScheme.primary),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+
+  Widget _pointRow(
+    BuildContext ctx,
+    Point point, {
+    required bool repo,
+  }) => ListTile(
+    dense: true,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+    leading: Icon(
+      repo ? Icons.inventory_2_outlined : Icons.folder_outlined,
+      size: 20,
+    ),
+    title: Text(point.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+    subtitle: Text(
+      '${fmtBytes(point.usedBytes)} of ${fmtBytes(point.maxBytes)} · ${point.healthLabel}',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    ),
+    trailing: const Icon(Icons.chevron_right, size: 18),
+    onTap: () => openPointFromStorage(ctx, ref, point, repo: repo),
+  );
+
+  Widget _pointGroups(BuildContext ctx, Root root) {
+    final data = _dataByRoot[root.id] ?? const <Point>[];
+    final vaults = _repoByRoot[root.id] ?? const <Point>[];
+    if (data.isEmpty && vaults.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(34, 6, 12, 0),
+        child: Text(
+          'No folders or vaults on this location yet.',
+          style: Theme.of(ctx).textTheme.bodySmall
+              ?.copyWith(color: Theme.of(ctx).colorScheme.onSurfaceVariant),
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(34, 2, 12, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (data.isNotEmpty) ...[
+            _groupHeader(
+              ctx,
+              'Data Folders',
+              root.isDataAllowed ? () => _createPoint(root, repo: false) : null,
+            ),
+            for (final point in data) _pointRow(ctx, point, repo: false),
+          ],
+          if (vaults.isNotEmpty) ...[
+            _groupHeader(
+              ctx,
+              'Backup Vaults',
+              root.isRepoAllowed ? () => _createPoint(root, repo: true) : null,
+            ),
+            for (final point in vaults) _pointRow(ctx, point, repo: true),
+          ],
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.listen(
@@ -1316,6 +1332,19 @@ class _RootsTabState extends ConsumerState<RootsTab> {
     final u = ref.watch(userProvider)!;
     final canManageLocal = u.has(Scopes.rootsManage);
     return Scaffold(
+      appBar: AppBar(
+        title: const Text('Storage'),
+        actions: [
+          IconButton(
+            tooltip: 'Refresh',
+            icon: const Icon(Icons.refresh),
+            onPressed: () {
+              _loadPoints();
+              _key.currentState?.refresh();
+            },
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _create(canManageLocal: canManageLocal),
         icon: const Icon(Icons.add),
@@ -1442,6 +1471,8 @@ class _RootsTabState extends ConsumerState<RootsTab> {
                         ),
                       ),
                     ],
+                    const SizedBox(height: 6),
+                    _pointGroups(ctx, r),
                   ],
                 ),
               ),

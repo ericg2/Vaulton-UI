@@ -61,8 +61,9 @@ class SettingsPage extends ConsumerWidget {
       String limit(int value) => value == 0 ? 'Unlimited' : '$value';
       String rate(int value) {
         if (value == 0) return 'Unlimited';
-        if (value >= 1048576)
+        if (value >= 1048576) {
           return '${(value / 1048576).toStringAsFixed(1)} MiB/s';
+        }
         if (value >= 1024) return '${(value / 1024).toStringAsFixed(1)} KiB/s';
         return '$value B/s';
       }
