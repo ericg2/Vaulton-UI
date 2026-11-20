@@ -121,6 +121,7 @@ class _StatusTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final v = ref.read(vaultonProvider);
     final u = ref.watch(userProvider)!;
+    final overview = v.adminOverview();
     return AsyncBody<Json>(
       load: v.status,
       builder: (ctx, s, reload) {
@@ -146,6 +147,81 @@ class _StatusTab extends ConsumerWidget {
           onRefresh: reload,
           child: ListView(
             children: [
+              FutureBuilder<Json>(
+                future: overview,
+                builder: (ctx, snapshot) {
+                  if (!snapshot.hasData) return const SizedBox.shrink();
+                  final o = snapshot.data!;
+                  String count(String key) => '${o[key] ?? 0}';
+                  return Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(Icons.insights_outlined),
+                              const SizedBox(width: 8),
+                              Text(
+                                'Server At A Glance',
+                                style: Theme.of(ctx).textTheme.titleMedium,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              chip(
+                                ctx,
+                                '${count('users')} users',
+                                icon: Icons.people_outline,
+                              ),
+                              chip(
+                                ctx,
+                                '${count('locations')} locations',
+                                icon: Icons.storage_outlined,
+                              ),
+                              chip(
+                                ctx,
+                                '${count('dataFolders')} folders',
+                                icon: Icons.folder_outlined,
+                              ),
+                              chip(
+                                ctx,
+                                '${count('backupVaults')} vaults',
+                                icon: Icons.inventory_2_outlined,
+                              ),
+                              chip(
+                                ctx,
+                                '${count('cloudConnections')} cloud',
+                                icon: Icons.cloud_outlined,
+                              ),
+                              chip(
+                                ctx,
+                                '${count('runningJobs')} running jobs',
+                                icon: Icons.play_circle_outline,
+                              ),
+                              chip(
+                                ctx,
+                                '${count('queuedJobs')} queued',
+                                icon: Icons.schedule,
+                              ),
+                              chip(
+                                ctx,
+                                '${count('activeTransfers')} transfers',
+                                icon: Icons.swap_vert,
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
               Card(
                 color: ok ? null : Theme.of(ctx).colorScheme.errorContainer,
                 child: ListTile(

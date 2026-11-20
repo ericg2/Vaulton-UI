@@ -37,6 +37,7 @@ class _ConfigurationTabState extends ConsumerState<ConfigurationTab> {
   Json _notifications = {};
   Json _encryption = {};
   Json _cloudRegistration = {};
+  Json _qos = {};
 
   Vaulton get _v => ref.read(vaultonProvider);
 
@@ -51,6 +52,7 @@ class _ConfigurationTabState extends ConsumerState<ConfigurationTab> {
       final notifications = await _v.notificationSettings();
       final encryption = await _v.encryptionSettings();
       final cloudRegistration = await _v.cloudRegistrationSettings();
+      final qos = await _v.qosSettings();
       if (!mounted) return;
       setState(() {
         _enabled = toBool(data['enabled']);
@@ -72,6 +74,7 @@ class _ConfigurationTabState extends ConsumerState<ConfigurationTab> {
         _notifications = notifications;
         _encryption = encryption;
         _cloudRegistration = cloudRegistration;
+        _qos = qos;
         _loaded = true;
         _loadError = null;
       });
@@ -332,6 +335,132 @@ class _ConfigurationTabState extends ConsumerState<ConfigurationTab> {
     toast(context, 'Cloud connection rules saved.');
   }
 
+  /// Explains and edits application-level transfer QoS. Capacities use preset
+  /// tiers so the dialog never asks an administrator for a raw byte count.
+  Future<void> _editQos() async {
+    const floorTiers = <String, int>{
+      'None': 0,
+      '256 KiB/s': 262144,
+      '1 MiB/s': 1048576,
+      '5 MiB/s': 5242880,
+    };
+    const profiles = <String, String>{
+      'Balanced': 'Share the global budget evenly between active transfers.',
+      'Strict': 'Keep extra headroom so new transfers can start quickly.',
+    };
+
+    var enabled = toBool(_qos['enabled']);
+    var profile = toStr(_qos['profile']) ?? 'Balanced';
+    final currentFloor = toInt(_qos['minPerFlowBytesPerSecond']);
+    var floorTier = '1 MiB/s';
+    for (final entry in floorTiers.entries) {
+      if (entry.value == currentFloor) floorTier = entry.key;
+    }
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        insetPadding: const EdgeInsets.all(16),
+        title: const Text('Transfer Quality'),
+        content: SizedBox(
+          width: 480,
+          child: StatefulBuilder(
+            builder: (ctx, setDialog) => SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Theme.of(ctx).colorScheme.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(Icons.info_outline, size: 18),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'With QoS on, the server splits the global transfer budget between the file uploads and downloads that are active right now. A new transfer gets its fair share automatically. This is application-level shaping: it does not change host networking, and background backup jobs keep their own limits.',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Enable Adaptive Sharing'),
+                    subtitle: const Text(
+                      'Turn this off to give each transfer the full configured limit.',
+                    ),
+                    value: enabled,
+                    onChanged: (value) => setDialog(() => enabled = value),
+                  ),
+                  const SizedBox(height: 4),
+                  DropdownButtonFormField<String>(
+                    initialValue: profile,
+                    decoration: const InputDecoration(
+                      labelText: 'Sharing Style',
+                    ),
+                    items: [
+                      for (final entry in profiles.entries)
+                        DropdownMenuItem(
+                          value: entry.key,
+                          child: Text(entry.value),
+                        ),
+                    ],
+                    onChanged: (value) =>
+                        setDialog(() => profile = value ?? profile),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    initialValue: floorTier,
+                    decoration: const InputDecoration(
+                      labelText: 'Minimum Speed Per Transfer',
+                      helperText: 'Keeps small transfers from stalling.',
+                    ),
+                    items: [
+                      for (final tier in floorTiers.keys)
+                        DropdownMenuItem(value: tier, child: Text(tier)),
+                    ],
+                    onChanged: (value) =>
+                        setDialog(() => floorTier = value ?? floorTier),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (saved != true || !mounted) return;
+    final response = await guarded(
+      context,
+      () => _v.saveQosSettings({
+        'enabled': enabled,
+        'profile': profile,
+        'minPerFlowBytesPerSecond': floorTiers[floorTier],
+      }),
+    );
+    if (response == null || !mounted) return;
+    setState(() => _qos = response);
+    toast(context, 'Transfer quality settings saved.');
+  }
+
   Future<void> _editEmail() async {
     final f = await formDialog(
       context,
@@ -438,31 +567,55 @@ class _ConfigurationTabState extends ConsumerState<ConfigurationTab> {
           'authRequests',
           'Authentication Requests',
           initial: '${_rateLimits['authRequests'] ?? 10}',
+          kind: 'stepper',
+          min: 1,
+          max: 1000,
+          step: 1,
         ),
         FieldSpec(
           'authWindow',
           'Authentication Window (Seconds)',
           initial: '${_rateLimits['authWindowSeconds'] ?? 60}',
+          kind: 'stepper',
+          min: 10,
+          max: 3600,
+          step: 10,
         ),
         FieldSpec(
           'messageRequests',
           'Message Requests',
           initial: '${_rateLimits['messageRequests'] ?? 30}',
+          kind: 'stepper',
+          min: 1,
+          max: 500,
+          step: 5,
         ),
         FieldSpec(
           'messageWindow',
           'Message Window (Seconds)',
           initial: '${_rateLimits['messageWindowSeconds'] ?? 60}',
+          kind: 'stepper',
+          min: 10,
+          max: 3600,
+          step: 10,
         ),
         FieldSpec(
           'apiRequests',
           'General API Requests Per Account',
           initial: '${_rateLimits['apiRequests'] ?? 1200}',
+          kind: 'stepper',
+          min: 10,
+          max: 100000,
+          step: 100,
         ),
         FieldSpec(
           'apiWindow',
           'General API Window (Seconds)',
           initial: '${_rateLimits['apiWindowSeconds'] ?? 60}',
+          kind: 'stepper',
+          min: 10,
+          max: 3600,
+          step: 10,
         ),
       ],
       ok: 'Save Rate Limits',
@@ -501,56 +654,116 @@ class _ConfigurationTabState extends ConsumerState<ConfigurationTab> {
   }
 
   Future<void> _editLimits() async {
-    final fields = <(String, String, int)>[
-      ('maxSchedulesPerUser', 'Schedules Per User', 50),
-      ('minScheduleIntervalMinutes', 'Minimum Schedule Interval (Minutes)', 5),
+    final fields = <(String, String, int, int, int, int, bool)>[
+      ('maxSchedulesPerUser', 'Schedules Per User', 50, 0, 1000, 5, false),
+      (
+        'minScheduleIntervalMinutes',
+        'Minimum Schedule Interval (Minutes)',
+        5,
+        1,
+        1440,
+        5,
+        false,
+      ),
       (
         'maxPendingJobsPerUser',
-        'Unfinished Jobs Per User (0 = Unlimited)',
+        'Unfinished Jobs Per User',
         200,
+        0,
+        10000,
+        50,
+        true,
       ),
       (
         'maxPendingJobs',
-        'Maximum Unfinished Jobs Across Server (0 = Unlimited)',
+        'Unfinished Jobs Across Server',
         1000,
+        0,
+        100000,
+        500,
+        true,
       ),
-      (
-        'maxConcurrentJobs',
-        'Maximum Concurrent Server Jobs (0 = Unlimited)',
-        8,
-      ),
+      ('maxConcurrentJobs', 'Concurrent Server Jobs', 8, 0, 128, 1, true),
       (
         'maxConcurrentJobsPerUser',
-        'Maximum Concurrent Jobs Per User (0 = Unlimited)',
+        'Concurrent Jobs Per User',
         2,
+        0,
+        32,
+        1,
+        true,
       ),
       (
         'maxConcurrentTransfers',
-        'Maximum Concurrent File Transfers Across Server (0 = Unlimited)',
+        'Concurrent File Transfers Across Server',
         8,
+        0,
+        128,
+        1,
+        true,
       ),
       (
         'maxConcurrentTransfersPerUser',
-        'Maximum Concurrent File Transfers Per User (0 = Unlimited)',
+        'Concurrent File Transfers Per User',
         2,
+        0,
+        32,
+        1,
+        true,
       ),
       (
         'maxTransferBytesPerSecond',
-        'Maximum Bandwidth Per Transfer Path Across Server (Bytes/Sec, 0 = Unlimited)',
+        'Bandwidth Per Transfer Path Across Server',
         0,
+        0,
+        1099511627776,
+        1048576,
+        true,
       ),
       (
         'maxTransferBytesPerSecondPerUser',
-        'Maximum Bandwidth Per User, Per Transfer Path (Bytes/Sec, 0 = Unlimited)',
+        'Bandwidth Per User, Per Transfer Path',
         0,
+        0,
+        1099511627776,
+        1048576,
+        true,
       ),
-      ('maxMessageRecipients', 'Message Recipients', 25),
-      ('maxBroadcastRecipients', 'Broadcast Recipients', 5000),
-      ('jobRetentionDays', 'Job Retention (Days, 0 = Forever)', 90),
-      ('messageRetentionDays', 'Message Retention (Days, 0 = Forever)', 0),
-      ('logBufferCapacity', 'Log Event Buffer', 5000),
-      ('pointEventBufferCapacity', 'Point Event Buffer', 2000),
+      ('maxMessageRecipients', 'Message Recipients', 25, 1, 1000, 5, false),
+      (
+        'maxBroadcastRecipients',
+        'Broadcast Recipients',
+        5000,
+        1,
+        100000,
+        500,
+        false,
+      ),
+      ('jobRetentionDays', 'Job Retention (Days)', 90, 0, 3650, 30, true),
+      (
+        'messageRetentionDays',
+        'Message Retention (Days)',
+        0,
+        0,
+        3650,
+        30,
+        true,
+      ),
+      ('logBufferCapacity', 'Log Event Buffer', 5000, 100, 100000, 1000, false),
+      (
+        'pointEventBufferCapacity',
+        'Point Event Buffer',
+        2000,
+        100,
+        100000,
+        1000,
+        false,
+      ),
     ];
+    const bandwidthKeys = {
+      'maxTransferBytesPerSecond',
+      'maxTransferBytesPerSecondPerUser',
+    };
     final f = await formDialog(
       context,
       'Operational Limits',
@@ -560,6 +773,13 @@ class _ConfigurationTabState extends ConsumerState<ConfigurationTab> {
             field.$1,
             field.$2,
             initial: '${_limits[field.$1] ?? field.$3}',
+            kind: 'stepper',
+            min: field.$4,
+            max: field.$5,
+            step: field.$6,
+            allowUnlimited: field.$7,
+            unit: bandwidthKeys.contains(field.$1) ? 'MiB/s' : null,
+            divisor: bandwidthKeys.contains(field.$1) ? 1048576 : 1,
           ),
       ],
       ok: 'Save Limits',
@@ -634,72 +854,65 @@ class _ConfigurationTabState extends ConsumerState<ConfigurationTab> {
         FieldSpec(
           'concurrency',
           'Maximum Concurrent Jobs',
-          initial: concurrencyOverride == null ? '' : '$concurrencyOverride',
-          hint: '0 = Unlimited. Blank uses the server default.',
-          number: true,
+          initial: concurrencyOverride == null ? '-1' : '$concurrencyOverride',
+          kind: 'stepper',
+          min: 0,
+          max: 1000,
+          step: 1,
+          allowInherit: true,
         ),
         FieldSpec(
           'pending',
           'Maximum Unfinished Jobs',
-          initial: pendingOverride == null ? '' : '$pendingOverride',
-          hint: '0 = Unlimited. Blank uses the server default.',
-          number: true,
+          initial: pendingOverride == null ? '-1' : '$pendingOverride',
+          kind: 'stepper',
+          min: 0,
+          max: 100000,
+          step: 50,
+          allowInherit: true,
         ),
         FieldSpec(
           'transfers',
           'Maximum Concurrent File Transfers',
-          initial: transferOverride == null ? '' : '$transferOverride',
-          hint: '0 = Unlimited. Blank uses the server default.',
-          number: true,
+          initial: transferOverride == null ? '-1' : '$transferOverride',
+          kind: 'stepper',
+          min: 0,
+          max: 1000,
+          step: 1,
+          allowInherit: true,
         ),
         FieldSpec(
           'bandwidth',
-          'Maximum Transfer Bandwidth (Bytes/Sec)',
-          initial: bandwidthOverride == null ? '' : '$bandwidthOverride',
-          hint: '0 = Unlimited. Blank uses the server default. Applies separately to API streams and VFS copy/move. 1048576 = 1 MiB/s.',
-          number: true,
+          'Maximum Transfer Bandwidth',
+          initial: bandwidthOverride == null ? '-1' : '$bandwidthOverride',
+          kind: 'stepper',
+          min: 0,
+          max: 1099511627776,
+          step: 1048576,
+          allowInherit: true,
+          allowUnlimited: true,
+          unit: 'MiB/s',
+          divisor: 1048576,
         ),
       ],
       ok: 'Save Limits',
       intro:
-          'Effective defaults: ${current['effectiveConcurrencyLimit']} concurrent jobs, ${current['effectivePendingLimit']} unfinished jobs, ${current['effectiveTransferLimit']} concurrent file transfers, and ${current['effectiveBandwidthLimit']} bytes/sec. Blank fields inherit the defaults.',
+          'Effective defaults: ${current['effectiveConcurrencyLimit']} concurrent jobs, ${current['effectivePendingLimit']} unfinished jobs, ${current['effectiveTransferLimit']} concurrent file transfers, and ${current['effectiveBandwidthLimit']} bytes/sec. Turn on “Use Server Default” to clear an override.',
     );
     if (f == null || !mounted) return;
-    final concurrencyRaw = (f['concurrency'] ?? '').trim();
-    final pendingRaw = (f['pending'] ?? '').trim();
-    final transferRaw = (f['transfers'] ?? '').trim();
-    final bandwidthRaw = (f['bandwidth'] ?? '').trim();
-    final concurrency = concurrencyRaw.isEmpty
-        ? null
-        : int.tryParse(concurrencyRaw);
-    final pending = pendingRaw.isEmpty ? null : int.tryParse(pendingRaw);
-    final transfers = transferRaw.isEmpty ? null : int.tryParse(transferRaw);
-    final bandwidth = bandwidthRaw.isEmpty ? null : int.tryParse(bandwidthRaw);
-    if ((concurrencyRaw.isNotEmpty &&
-            (concurrency == null || concurrency < 0 || concurrency > 1000)) ||
-        (pendingRaw.isNotEmpty &&
-            (pending == null || pending < 0 || pending > 100000)) ||
-        (transferRaw.isNotEmpty &&
-            (transfers == null || transfers < 0 || transfers > 1000)) ||
-        (bandwidthRaw.isNotEmpty &&
-            (bandwidth == null ||
-                bandwidth < 0 ||
-                bandwidth > 1000000000000))) {
-      toast(
-        context,
-        'Enter valid job, transfer-concurrency, and bandwidth limits.',
-        error: true,
-      );
-      return;
-    }
+    final concurrency = int.tryParse(f['concurrency'] ?? '');
+    final pending = int.tryParse(f['pending'] ?? '');
+    final transfers = int.tryParse(f['transfers'] ?? '');
+    final bandwidth = int.tryParse(f['bandwidth'] ?? '');
+    int? optional(int? value) => value == null || value < 0 ? null : value;
     await guarded(
       context,
       () => _v.saveUserResourceLimits(
         userName,
-        concurrency,
-        pending,
-        transfers,
-        bandwidth,
+        optional(concurrency),
+        optional(pending),
+        optional(transfers),
+        optional(bandwidth),
       ),
     );
     if (mounted) toast(context, 'Resource limits updated.');
@@ -1562,6 +1775,30 @@ class _ConfigurationTabState extends ConsumerState<ConfigurationTab> {
                     alignment: Alignment.centerRight,
                     child: FilledButton.tonalIcon(
                       onPressed: _editCloudRegistration,
+                      icon: const Icon(Icons.tune),
+                      label: const Text('Configure'),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Card(
+            child: Column(
+              children: [
+                const ListTile(
+                  leading: Icon(Icons.network_check_outlined),
+                  title: Text('Transfer Quality'),
+                  subtitle: Text(
+                    'Shares the global transfer budget between active uploads and downloads.',
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: FilledButton.tonalIcon(
+                      onPressed: _editQos,
                       icon: const Icon(Icons.tune),
                       label: const Text('Configure'),
                     ),

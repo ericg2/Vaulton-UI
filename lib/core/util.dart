@@ -134,7 +134,9 @@ Future<bool> confirm(
           child: Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: danger ? colors.errorContainer : colors.surfaceContainerHigh,
+              color: danger
+                  ? colors.errorContainer
+                  : colors.surfaceContainerHigh,
               borderRadius: BorderRadius.circular(12),
             ),
             child: Row(
@@ -158,20 +160,20 @@ Future<bool> confirm(
           ),
         ),
         actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(ctx, false),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          style: danger
-              ? FilledButton.styleFrom(
-                  backgroundColor: Theme.of(ctx).colorScheme.error,
-                  foregroundColor: Theme.of(ctx).colorScheme.onError,
-                )
-              : null,
-          onPressed: () => Navigator.pop(ctx, true),
-          child: Text(ok),
-        ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: danger
+                ? FilledButton.styleFrom(
+                    backgroundColor: Theme.of(ctx).colorScheme.error,
+                    foregroundColor: Theme.of(ctx).colorScheme.onError,
+                  )
+                : null,
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(ok),
+          ),
         ],
       );
     },
@@ -212,17 +214,28 @@ class FieldSpec {
     this.maxBytes,
     this.initialUnit = 'GiB',
     this.initialBytes,
+    this.min,
+    this.max,
+    this.step = 1,
+    this.allowUnlimited = false,
+    this.unit,
+    this.divisor = 1,
+    this.allowInherit = false,
   });
-  final String
-  key,
-  label,
-  initial,
-  kind; // text | secret | multiline | bool | choice | path | cron | capacity
+  final String key, label, initial, kind; // text | secret | multiline | bool | choice | path | cron | capacity | stepper
   final bool required, number;
   final String? hint;
   final List<String> options;
   final int? maxBytes, initialBytes;
   final String initialUnit;
+
+  /// Stepper bounds, step and display options for [kind] `stepper`.
+  final int? min, max;
+  final int step;
+  final bool allowUnlimited;
+  final String? unit;
+  final int divisor;
+  final bool allowInherit;
 }
 
 /// Generic form dialog. Returns the values (bool fields => 'true'/'false').
@@ -244,6 +257,10 @@ Future<Map<String, String>?> formDialog(
   final choices = {
     for (final f in fields.where((f) => f.kind == 'choice'))
       f.key: f.initial.isEmpty ? f.options.first : f.initial,
+  };
+  final steppers = {
+    for (final f in fields.where((f) => f.kind == 'stepper'))
+      f.key: int.tryParse(f.initial) ?? (f.allowInherit ? -1 : (f.min ?? 0)),
   };
   final capUnits = {
     for (final f in fields.where((f) => f.kind == 'capacity'))
@@ -271,213 +288,238 @@ Future<Map<String, String>?> formDialog(
     builder: (ctx) => _DisposeControllers(
       controllers: ctrls.values.toList(),
       child: StatefulBuilder(
-      builder: (ctx, set) => AlertDialog(
-        insetPadding: const EdgeInsets.all(16),
-        title: Text(title),
-        content: SizedBox(
-          width: 460,
-          child: Form(
-            key: formKey,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: (MediaQuery.sizeOf(ctx).height -
-                        MediaQuery.viewInsetsOf(ctx).bottom -
-                        180)
-                    .clamp(120.0, 600.0)
-                    .toDouble(),
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (intro != null)
-                      Container(
-                        width: double.infinity,
-                        margin: const EdgeInsets.only(bottom: 12),
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: Theme.of(ctx).colorScheme.surfaceContainerHigh,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Icon(
-                              Icons.info_outline,
-                              size: 18,
-                              color: Theme.of(ctx).colorScheme.primary,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(child: Text(intro)),
-                          ],
-                        ),
-                      ),
-                  for (final f in fields)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: switch (f.kind) {
-                        'bool' => SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(f.label),
-                          value: bools[f.key]!,
-                          onChanged: (v) => set(() => bools[f.key] = v),
-                        ),
-                        'choice' => DropdownButtonFormField<String>(
-                          isExpanded: true,
-                          initialValue: choices[f.key],
-                          decoration: InputDecoration(labelText: f.label),
-                          items: [
-                            for (final o in f.options)
-                              DropdownMenuItem(
-                                value: o,
-                                child: Text(o, overflow: TextOverflow.ellipsis),
+        builder: (ctx, set) => AlertDialog(
+          insetPadding: const EdgeInsets.all(16),
+          title: Text(title),
+          content: SizedBox(
+            width: 460,
+            child: Form(
+              key: formKey,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight:
+                      (MediaQuery.sizeOf(ctx).height -
+                              MediaQuery.viewInsetsOf(ctx).bottom -
+                              180)
+                          .clamp(120.0, 600.0)
+                          .toDouble(),
+                ),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (intro != null)
+                        Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.only(bottom: 12),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Theme.of(ctx)
+                                .colorScheme
+                                .surfaceContainerHigh,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(
+                                Icons.info_outline,
+                                size: 18,
+                                color: Theme.of(ctx).colorScheme.primary,
                               ),
-                          ],
-                          onChanged: (v) => set(() => choices[f.key] = v!),
+                              const SizedBox(width: 8),
+                              Expanded(child: Text(intro)),
+                            ],
+                          ),
                         ),
-                        'capacity' => _CapacityField(
-                          controller: ctrls[f.key]!,
-                          unit: capUnits[f.key]!,
-                          exactBytes:
-                              capExactBytes[f.key] != null &&
-                                  capExactText[f.key] ==
-                                      ctrls[f.key]!.text.trim() &&
-                                  capExactUnit[f.key] == capUnits[f.key]
-                              ? capExactBytes[f.key]
-                              : null,
-                          maxBytes: f.maxBytes,
-                          required: f.required,
-                          label: f.label,
-                          onUnitChanged: (u, bytes) => set(() {
-                            capUnits[f.key] = u;
-                            capExactBytes[f.key] = bytes;
-                            capExactText[f.key] = bytes == null
-                                ? null
-                                : ctrls[f.key]!.text.trim();
-                            capExactUnit[f.key] = bytes == null ? null : u;
-                          }),
-                          onExactBytesChanged: (bytes) => set(() {
-                            capExactBytes[f.key] = bytes;
-                            capExactText[f.key] = bytes == null
-                                ? null
-                                : ctrls[f.key]!.text.trim();
-                            capExactUnit[f.key] = bytes == null
-                                ? null
-                                : capUnits[f.key];
-                          }),
-                          onValueChanged: () => set(() {}),
-                        ),
-                        'cron' => CronField(controller: ctrls[f.key]!),
-                        'path' => TextFormField(
-                          controller: ctrls[f.key],
-                          decoration: InputDecoration(
-                            labelText: f.label + (f.required ? ' *' : ''),
-                            hintText: f.hint,
-                            suffixIcon: pick == null
-                                ? null
-                                : IconButton(
-                                    tooltip: 'Browse',
-                                    icon: const Icon(Icons.folder_open),
-                                    onPressed: () async {
-                                      final cur = {
-                                        for (final x in fields)
-                                          x.key: switch (x.kind) {
-                                            'bool' => '${bools[x.key]}',
-                                            'choice' => choices[x.key]!,
-                                            _ => ctrls[x.key]!.text.trim(),
-                                          },
-                                      };
-                                      final r = await pick(cur);
-                                      if (r != null) ctrls[f.key]!.text = r;
-                                    },
+                      for (final f in fields)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: switch (f.kind) {
+                            'bool' => SwitchListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(f.label),
+                              value: bools[f.key]!,
+                              onChanged: (v) => set(() => bools[f.key] = v),
+                            ),
+                            'choice' => DropdownButtonFormField<String>(
+                              isExpanded: true,
+                              initialValue: choices[f.key],
+                              decoration: InputDecoration(labelText: f.label),
+                              items: [
+                                for (final o in f.options)
+                                  DropdownMenuItem(
+                                    value: o,
+                                    child: Text(
+                                      o,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
-                          ),
-                          validator: f.required
-                              ? (v) => (v == null || v.trim().isEmpty)
-                                    ? 'Required'
-                                    : null
-                              : null,
+                              ],
+                              onChanged: (v) => set(() => choices[f.key] = v!),
+                            ),
+                            'capacity' => _CapacityField(
+                              controller: ctrls[f.key]!,
+                              unit: capUnits[f.key]!,
+                              exactBytes:
+                                  capExactBytes[f.key] != null &&
+                                      capExactText[f.key] ==
+                                          ctrls[f.key]!.text.trim() &&
+                                      capExactUnit[f.key] == capUnits[f.key]
+                                  ? capExactBytes[f.key]
+                                  : null,
+                              maxBytes: f.maxBytes,
+                              required: f.required,
+                              label: f.label,
+                              onUnitChanged: (u, bytes) => set(() {
+                                capUnits[f.key] = u;
+                                capExactBytes[f.key] = bytes;
+                                capExactText[f.key] = bytes == null
+                                    ? null
+                                    : ctrls[f.key]!.text.trim();
+                                capExactUnit[f.key] = bytes == null ? null : u;
+                              }),
+                              onExactBytesChanged: (bytes) => set(() {
+                                capExactBytes[f.key] = bytes;
+                                capExactText[f.key] = bytes == null
+                                    ? null
+                                    : ctrls[f.key]!.text.trim();
+                                capExactUnit[f.key] = bytes == null
+                                    ? null
+                                    : capUnits[f.key];
+                              }),
+                              onValueChanged: () => set(() {}),
+                            ),
+                            'cron' => CronField(controller: ctrls[f.key]!),
+                            'stepper' => _StepperField(
+                              label: f.label,
+                              value: steppers[f.key]!,
+                              min: f.min ?? 0,
+                              max: f.max ?? 1000000,
+                              step: f.step <= 0 ? 1 : f.step,
+                              allowUnlimited: f.allowUnlimited,
+                              allowInherit: f.allowInherit,
+                              unit: f.unit,
+                              divisor: f.divisor <= 0 ? 1 : f.divisor,
+                              hint: f.hint,
+                              onChanged: (value) =>
+                                  set(() => steppers[f.key] = value),
+                            ),
+                            'path' => TextFormField(
+                              controller: ctrls[f.key],
+                              decoration: InputDecoration(
+                                labelText: f.label + (f.required ? ' *' : ''),
+                                hintText: f.hint,
+                                suffixIcon: pick == null
+                                    ? null
+                                    : IconButton(
+                                        tooltip: 'Browse',
+                                        icon: const Icon(Icons.folder_open),
+                                        onPressed: () async {
+                                          final cur = {
+                                            for (final x in fields)
+                                              x.key: switch (x.kind) {
+                                                'bool' => '${bools[x.key]}',
+                                                'choice' => choices[x.key]!,
+                                                'stepper' =>
+                                                  '${steppers[x.key]}',
+                                                _ => ctrls[x.key]!.text.trim(),
+                                              },
+                                          };
+                                          final r = await pick(cur);
+                                          if (r != null) ctrls[f.key]!.text = r;
+                                        },
+                                      ),
+                              ),
+                              validator: f.required
+                                  ? (v) => (v == null || v.trim().isEmpty)
+                                        ? 'Required'
+                                        : null
+                                  : null,
+                            ),
+                            _ => TextFormField(
+                              controller: ctrls[f.key],
+                              obscureText: f.kind == 'secret',
+                              minLines: f.kind == 'multiline' ? 3 : 1,
+                              maxLines: f.kind == 'multiline' ? 6 : 1,
+                              keyboardType: f.number
+                                  ? TextInputType.number
+                                  : null,
+                              decoration: InputDecoration(
+                                labelText: f.label + (f.required ? ' *' : ''),
+                                hintText: f.hint,
+                              ),
+                              validator: f.required
+                                  ? (v) => (v == null || v.trim().isEmpty)
+                                        ? 'Required'
+                                        : null
+                                  : null,
+                            ),
+                          },
                         ),
-                        _ => TextFormField(
-                          controller: ctrls[f.key],
-                          obscureText: f.kind == 'secret',
-                          minLines: f.kind == 'multiline' ? 3 : 1,
-                          maxLines: f.kind == 'multiline' ? 6 : 1,
-                          keyboardType: f.number ? TextInputType.number : null,
-                          decoration: InputDecoration(
-                            labelText: f.label + (f.required ? ' *' : ''),
-                            hintText: f.hint,
-                          ),
-                          validator: f.required
-                              ? (v) => (v == null || v.trim().isEmpty)
-                                    ? 'Required'
-                                    : null
-                              : null,
-                        ),
-                      },
-                    ),
-                ],
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (!formKey.currentState!.validate()) return;
-              for (final f in fields.where((f) => f.kind == 'capacity')) {
-                final raw = ctrls[f.key]!.text.trim();
-                final n = double.tryParse(raw.replaceAll(',', '.'));
-                final hasExact =
-                    capExactBytes[f.key] != null &&
-                    capExactText[f.key] == raw &&
-                    capExactUnit[f.key] == capUnits[f.key];
-                final bytes = raw.isEmpty
-                    ? 0
-                    : hasExact
-                    ? capExactBytes[f.key]!
-                    : (n != null && n.isFinite && n >= 0
-                          ? (n *
-                                    (_capacityFactors[capUnits[f.key]!] ??
-                                        _capacityFactors['GiB']!))
-                                .round()
-                          : -1);
-                if ((f.required && raw.isEmpty) ||
-                    bytes < 0 ||
-                    (f.maxBytes != null && bytes > f.maxBytes!)) {
-                  return;
-                }
-              }
-              Navigator.pop(ctx, {
-                for (final f in fields)
-                  f.key: switch (f.kind) {
-                    'bool' => '${bools[f.key]}',
-                    'choice' => choices[f.key]!,
-                    'capacity' =>
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (!formKey.currentState!.validate()) return;
+                for (final f in fields.where((f) => f.kind == 'capacity')) {
+                  final raw = ctrls[f.key]!.text.trim();
+                  final n = double.tryParse(raw.replaceAll(',', '.'));
+                  final hasExact =
                       capExactBytes[f.key] != null &&
-                              capExactText[f.key] ==
-                                  ctrls[f.key]!.text.trim() &&
-                              capExactUnit[f.key] == capUnits[f.key]
-                          ? capExactBytes[f.key]!.toString()
-                          : _capacityBytesText(
-                              ctrls[f.key]!.text,
-                              capUnits[f.key]!,
-                            ),
-                    _ => ctrls[f.key]!.text.trim(),
-                  },
-              });
-            },
-            child: Text(ok),
-          ),
-        ],
+                      capExactText[f.key] == raw &&
+                      capExactUnit[f.key] == capUnits[f.key];
+                  final bytes = raw.isEmpty
+                      ? 0
+                      : hasExact
+                      ? capExactBytes[f.key]!
+                      : (n != null && n.isFinite && n >= 0
+                            ? (n *
+                                      (_capacityFactors[capUnits[f.key]!] ??
+                                          _capacityFactors['GiB']!))
+                                  .round()
+                            : -1);
+                  if ((f.required && raw.isEmpty) ||
+                      bytes < 0 ||
+                      (f.maxBytes != null && bytes > f.maxBytes!)) {
+                    return;
+                  }
+                }
+                Navigator.pop(ctx, {
+                  for (final f in fields)
+                    f.key: switch (f.kind) {
+                      'bool' => '${bools[f.key]}',
+                      'choice' => choices[f.key]!,
+                      'stepper' => '${steppers[f.key]}',
+                      'capacity' =>
+                        capExactBytes[f.key] != null &&
+                                capExactText[f.key] ==
+                                    ctrls[f.key]!.text.trim() &&
+                                capExactUnit[f.key] == capUnits[f.key]
+                            ? capExactBytes[f.key]!.toString()
+                            : _capacityBytesText(
+                                ctrls[f.key]!.text,
+                                capUnits[f.key]!,
+                              ),
+                      _ => ctrls[f.key]!.text.trim(),
+                    },
+                });
+              },
+              child: Text(ok),
+            ),
+          ],
+        ),
       ),
-    ),
     ),
   );
 }
@@ -518,6 +560,112 @@ String _capacityBytesText(String text, String unit) {
   return (n * (_capacityFactors[unit] ?? _capacityFactors['GiB']!))
       .round()
       .toString();
+}
+
+/// A bounded numeric control: the user adjusts preset steps instead of typing
+/// a raw number. Zero can be presented as "Unlimited" for limit fields.
+class _StepperField extends StatelessWidget {
+  const _StepperField({
+    required this.label,
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.step,
+    required this.allowUnlimited,
+    required this.allowInherit,
+    required this.unit,
+    required this.divisor,
+    required this.onChanged,
+    this.hint,
+  });
+
+  final String label;
+  final int value, min, max, step, divisor;
+  final bool allowUnlimited, allowInherit;
+  final String? unit, hint;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final unlimited = allowUnlimited && value <= min && min == 0;
+    final inherit = allowInherit && value < 0;
+    final shown = value ~/ divisor;
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+              ),
+              IconButton(
+                tooltip: 'Decrease',
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.remove_circle_outline),
+                onPressed: !inherit && value - step >= min
+                    ? () => onChanged(value - step)
+                    : null,
+              ),
+              SizedBox(
+                width: 74,
+                child: Text(
+                  inherit
+                      ? 'Server default'
+                      : unlimited
+                      ? 'Unlimited'
+                      : unit == null
+                      ? '$shown'
+                      : '$shown $unit',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.titleSmall
+                      ?.copyWith(color: cs.primary),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Increase',
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.add_circle_outline),
+                onPressed: !inherit && value + step <= max
+                    ? () => onChanged(value + step)
+                    : null,
+              ),
+            ],
+          ),
+          if (allowInherit)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              title: const Text('Use Server Default'),
+              value: inherit,
+              onChanged: (on) => onChanged(on ? -1 : min),
+            ),
+          if (allowUnlimited)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              title: const Text('No limit'),
+              value: unlimited,
+              onChanged: (on) => onChanged(on ? 0 : (step * 4).clamp(min, max)),
+            ),
+          if (hint != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                hint!,
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: cs.onSurfaceVariant),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 class _CapacityField extends StatefulWidget {

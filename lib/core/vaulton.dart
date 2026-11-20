@@ -998,6 +998,12 @@ class Vaulton {
   Future<Json> saveCloudRegistrationSettings(Json body) async => toJson(
     await _req('PUT', '/admin/settings/cloud-registration', body: body),
   );
+  Future<Json> qosSettings() async =>
+      toJson(await _req('GET', '/admin/settings/qos'));
+  Future<Json> saveQosSettings(Json body) async =>
+      toJson(await _req('PUT', '/admin/settings/qos', body: body));
+  Future<Json> adminOverview() async =>
+      toJson(await _req('GET', '/admin/overview'));
 
   Future<Json> wolSettings() async =>
       toJson(await _req('GET', '/admin/settings/wol'));

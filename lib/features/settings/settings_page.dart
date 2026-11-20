@@ -57,6 +57,10 @@ class SettingsPage extends ConsumerWidget {
       final globalTransferLimit = toInt(usage['globalTransferLimit']);
       final bandwidth = toInt(usage['maxTransferBytesPerSecond']);
       final globalBandwidth = toInt(usage['globalTransferBytesPerSecond']);
+      final measured = toInt(usage['measuredBytesPerSecond']);
+      final globalMeasured = toInt(usage['globalMeasuredBytesPerSecond']);
+      final effectivePerFlow = toInt(usage['effectivePerFlowBytesPerSecond']);
+      final qosProfile = toStr(usage['qosProfile']) ?? 'Balanced';
       final queueReason = toStr(usage['queueReason']);
       String limit(int value) => value == 0 ? 'Unlimited' : '$value';
       String rate(int value) {
@@ -85,6 +89,7 @@ class SettingsPage extends ConsumerWidget {
                 '$activeTransfers / ${limit(transferLimit)}',
               ),
               _usageLine('Your Bandwidth Limit (Each Path)', rate(bandwidth)),
+              _usageLine('Your Current Speed', rate(measured)),
               const Divider(height: 20),
               _usageLine('Server Running Jobs', '$globalRunning'),
               _usageLine('Server Concurrent Limit', limit(globalLimit)),
@@ -98,6 +103,9 @@ class SettingsPage extends ConsumerWidget {
                 'Server Bandwidth Limit (Each Path)',
                 rate(globalBandwidth),
               ),
+              _usageLine('Server Current Speed', rate(globalMeasured)),
+              _usageLine('Fair Share Per Transfer', rate(effectivePerFlow)),
+              _usageLine('Transfer Quality', qosProfile),
               if (queueReason != null && queueReason.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 Text(queueReason),
