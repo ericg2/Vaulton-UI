@@ -247,4 +247,143 @@ void main() {
       await SyncLeaseManager.release(prefs, 'profile-3', lease);
     });
   });
+
+  group('two-way sync', () {
+    test('downloads a remote change when the local file is unchanged', () {
+      final plan = planSyncChanges(
+        local: [entry('a.bin', size: 10, modified: 2000, hash: 'local')],
+        remote: [entry('a.bin', size: 12, modified: 3000)],
+        manifest: {
+          'a.bin': const SyncManifestEntry(
+            size: 10,
+            modified: 2000,
+            hash: 'local',
+            remoteSize: 10,
+            remoteModified: 2000,
+          ),
+        },
+        deleteExtras: false,
+        mode: SyncMode.twoway,
+        localHashes: {'a.bin': 'local'},
+      );
+      expect(plan.downloads.single.path, 'a.bin');
+      expect(plan.uploads, isEmpty);
+    });
+
+    test('uploads a local change when remote is unchanged', () {
+      final plan = planSyncChanges(
+        local: [entry('a.bin', size: 10, modified: 9000, hash: 'changed')],
+        remote: [entry('a.bin', size: 10, modified: 2000)],
+        manifest: {
+          'a.bin': const SyncManifestEntry(
+            size: 10,
+            modified: 2000,
+            hash: 'old',
+            remoteSize: 10,
+            remoteModified: 2000,
+          ),
+        },
+        deleteExtras: false,
+        mode: SyncMode.twoway,
+        localHashes: {'a.bin': 'changed'},
+      );
+      expect(plan.uploads.single.kind, SyncChangeKind.update);
+      expect(plan.downloads, isEmpty);
+    });
+
+    test('conflict keepBoth downloads a conflict copy and uploads local', () {
+      final plan = planSyncChanges(
+        local: [entry('a.bin', size: 10, modified: 9000, hash: 'local-new')],
+        remote: [entry('a.bin', size: 11, modified: 9500)],
+        manifest: {
+          'a.bin': const SyncManifestEntry(
+            size: 10,
+            modified: 1000,
+            hash: 'base',
+            remoteSize: 10,
+            remoteModified: 1000,
+          ),
+        },
+        deleteExtras: false,
+        mode: SyncMode.twoway,
+        localHashes: {'a.bin': 'local-new'},
+        conflictSuffix: '20261226',
+      );
+      expect(plan.downloads.single.path, 'a (conflict 20261226).bin');
+      expect(plan.uploads.single.path, 'a.bin');
+    });
+
+    test('newerWins downloads when the remote is newer', () {
+      final plan = planSyncChanges(
+        local: [entry('a.bin', size: 10, modified: 5000, hash: 'local')],
+        remote: [entry('a.bin', size: 11, modified: 9000)],
+        manifest: {
+          'a.bin': const SyncManifestEntry(
+            size: 10,
+            modified: 1000,
+            hash: 'base',
+            remoteSize: 10,
+            remoteModified: 1000,
+          ),
+        },
+        deleteExtras: false,
+        mode: SyncMode.twoway,
+        conflictPolicy: SyncConflictPolicy.newerWins,
+        localHashes: {'a.bin': 'local'},
+      );
+      expect(plan.downloads.single.path, 'a.bin');
+      expect(plan.uploads, isEmpty);
+    });
+
+    test(
+      'remote-only new file downloads and local deletion deletes remote',
+      () {
+        final newRemote = planSyncChanges(
+          local: const [],
+          remote: [entry('new.bin', size: 5)],
+          manifest: const {},
+          deleteExtras: false,
+          mode: SyncMode.twoway,
+        );
+        expect(newRemote.downloads.single.path, 'new.bin');
+
+        final deletedLocal = planSyncChanges(
+          local: const [],
+          remote: [entry('old.bin', size: 5, modified: 1000)],
+          manifest: {
+            'old.bin': const SyncManifestEntry(
+              size: 5,
+              modified: 1000,
+              hash: 'h',
+              remoteSize: 5,
+              remoteModified: 1000,
+            ),
+          },
+          deleteExtras: false,
+          mode: SyncMode.twoway,
+        );
+        expect(deletedLocal.deletes.single.path, 'old.bin');
+      },
+    );
+
+    test('backup mode keeps remote extras while mirror deletes them', () {
+      final remote = [entry('extra.bin')];
+      final backup = planSyncChanges(
+        local: const [],
+        remote: remote,
+        manifest: const {},
+        deleteExtras: false,
+        mode: SyncMode.backup,
+      );
+      final mirror = planSyncChanges(
+        local: const [],
+        remote: remote,
+        manifest: const {},
+        deleteExtras: true,
+        mode: SyncMode.mirror,
+      );
+      expect(backup.changes, isEmpty);
+      expect(mirror.deletes.single.path, 'extra.bin');
+    });
+  });
 }

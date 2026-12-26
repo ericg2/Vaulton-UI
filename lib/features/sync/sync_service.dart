@@ -7,6 +7,7 @@ import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/api_client.dart';
+import '../../core/models.dart';
 import '../../core/util.dart';
 import '../../core/vaulton.dart';
 import '../../core/wake.dart';
@@ -333,14 +334,16 @@ Future<SyncPlan> _buildSyncPlan(
         return prev == null || !_sameMeta(prev, e, sourceHashes[e.relative]);
       });
   final localRemoved =
-      profile.deleteExtras &&
+      (profile.deleteExtras || profile.mode == SyncMode.twoway) &&
       manifest.keys.any(
         (k) =>
             !localFiles.containsKey(k) &&
             !isExcludedSyncPath(k, patterns: syncExcludes),
       );
   if (gate != null) {
-    final skip = await gate(localChanged || localRemoved);
+    final skip = await gate(
+      localChanged || localRemoved || profile.mode == SyncMode.twoway,
+    );
     if (skip != null) {
       final done = SyncRunStatus(
         running: false,
@@ -487,9 +490,14 @@ Future<SyncPlan> _buildSyncPlan(
     remote: remote,
     manifest: manifest,
     deleteExtras: profile.deleteExtras,
+    mode: profile.mode,
     excludes: syncExcludes,
     localHashes: sourceHashes,
     forceFullVerify: manifestCorrupt,
+    conflictSuffix: DateTime.now().toUtc().toIso8601String().replaceAll(
+      RegExp(r'[^0-9A-Za-z]+'),
+      '-',
+    ),
   );
   final changes = plan.changes;
   final sourceFileCount = local.where((e) => !e.isDir).length;
@@ -575,7 +583,7 @@ Future<void> _applySyncPlan(
     startedAt: DateTime.now().millisecondsSinceEpoch,
     totalFiles: plan.sourceFiles,
     totalBytes: plan.uploadBytes,
-    bytesTotal: plan.uploadBytes,
+    bytesTotal: plan.uploadBytes + plan.downloadBytes,
     newFiles: plan.newFiles,
     updatedFiles: plan.updatedFiles,
     deletedFiles: plan.deletedFiles,
@@ -609,6 +617,10 @@ Future<void> _applySyncPlan(
   final manifestLoad = await _loadManifest(prefs, profile.id);
   final manifest = manifestLoad.entries;
   final changedPaths = {for (final x in plan.changes) x.path};
+  final remoteByPath = {
+    for (final e in plan.remoteEntries)
+      if (e.relative.isNotEmpty) e.relative: e,
+  };
   // Files verified unchanged are recorded up front so an interrupted run
   // never has to re-check them.
   for (final entry in plan.sourceEntries.where(
@@ -617,10 +629,13 @@ Future<void> _applySyncPlan(
         !changedPaths.contains(e.relative) &&
         !isExcludedSyncPath(e.relative),
   )) {
+    final remote = remoteByPath[entry.relative];
     manifest[entry.relative] = SyncManifestEntry(
       size: entry.size,
       modified: entry.modified.millisecondsSinceEpoch,
       hash: plan.sourceHashes[entry.relative] ?? entry.hash,
+      remoteSize: remote?.size,
+      remoteModified: remote?.modified.millisecondsSinceEpoch,
     );
   }
   var lastManifestSave = DateTime.now();
@@ -675,6 +690,7 @@ Future<void> _applySyncPlan(
           if (x.kind == SyncChangeKind.replace)
             await v.deleteEntry(profile.pointId, remote);
           var verified = false;
+          Node? verifiedNode;
           for (var attempt = 0; attempt < 2 && !verified; attempt++) {
             _throwIfCancelled(cancel);
             final stream = await source.openRead(src);
@@ -702,6 +718,7 @@ Future<void> _applySyncPlan(
             // proxy-side failure must be retried, not recorded as complete.
             final remoteNode = await v.metadata(profile.pointId, remote);
             verified = !remoteNode.isDir && remoteNode.bytes == src.size;
+            if (verified) verifiedNode = remoteNode;
           }
           if (!verified) {
             throw SyncException(
@@ -714,6 +731,8 @@ Future<void> _applySyncPlan(
             size: src.size,
             modified: src.modified.millisecondsSinceEpoch,
             hash: digest ?? src.hash,
+            remoteSize: verifiedNode?.bytes ?? src.size,
+            remoteModified: verifiedNode?.modified?.millisecondsSinceEpoch,
           );
           status.completed++;
           await flushManifest();
@@ -734,6 +753,69 @@ Future<void> _applySyncPlan(
     await _saveManifest(prefs, profile.id, manifest);
   }
 
+  // Two-way: download remote changes and apply local deletions.
+  for (final x in plan.localDeletes) {
+    _throwIfCancelled(cancel);
+    final entries = plan.sourceEntries.where((e) => e.relative == x.path);
+    if (entries.isEmpty) continue;
+    status.phase = 'Removing Local Deleted Files';
+    status.current = x.path;
+    await source.delete(entries.first);
+    manifest.remove(x.path);
+    status.completed++;
+    await flushManifest(force: true);
+    await flushStatus(force: true);
+  }
+
+  for (final x in plan.downloads) {
+    _throwIfCancelled(cancel);
+    if (!source.supportsWrite) {
+      throw const SyncSourceUnavailableException(
+        'Downloading remote changes into this source folder is not supported.',
+      );
+    }
+    final remoteEntry = x.remote!;
+    status.phase = 'Downloading Remote Changes';
+    status.current = x.path;
+    final response = await api.dio.get<ResponseBody>(
+      '/files/${profile.pointId}/content',
+      queryParameters: {'path': remoteEntry.location},
+      options: Options(responseType: ResponseType.stream),
+      cancelToken: cancel,
+    );
+    await source.write(x.path, response.data!.stream);
+    final writtenMeta = await v.metadata(profile.pointId, remoteEntry.location);
+    if (writtenMeta.bytes != remoteEntry.size) {
+      throw const SyncException(
+        SyncErrorKind.destinationUnavailable,
+        'Downloaded remote file size changed during transfer.',
+      );
+    }
+    final localEntry = SyncSourceEntry(
+      relative: x.path,
+      size: remoteEntry.size,
+      modified: remoteEntry.modified,
+      isDir: false,
+      location: source.locationFor(x.path),
+    );
+    final localHash = await source.hash(localEntry);
+    final sameRemotePath =
+        remoteEntry.location == joinPath(profile.remoteDir, x.path);
+    if (sameRemotePath) {
+      manifest[x.path] = SyncManifestEntry(
+        size: remoteEntry.size,
+        modified: remoteEntry.modified.millisecondsSinceEpoch,
+        hash: localHash,
+        remoteSize: remoteEntry.size,
+        remoteModified: remoteEntry.modified.millisecondsSinceEpoch,
+      );
+    }
+    status.bytesDone += remoteEntry.size;
+    status.completed++;
+    await flushManifest(force: true);
+    await flushStatus(force: true);
+  }
+
   final deletes = plan.deletes.toList()
     ..sort(
       (a, b) => b.path.split('/').length.compareTo(a.path.split('/').length),
@@ -749,8 +831,16 @@ Future<void> _applySyncPlan(
     onProgress?.call(status);
   }
 
+  final downloadedPaths = {
+    for (final x in plan.downloads)
+      if (x.remote!.location == joinPath(profile.remoteDir, x.path)) x.path,
+  };
+  final deletedLocalPaths = {for (final x in plan.localDeletes) x.path};
   manifest.removeWhere(
-    (k, _) => !plan.sourceEntries.any((e) => e.relative == k && !e.isDir),
+    (k, _) =>
+        deletedLocalPaths.contains(k) ||
+        !(plan.sourceEntries.any((e) => e.relative == k && !e.isDir) ||
+            downloadedPaths.contains(k)),
   );
   await _saveManifest(prefs, profile.id, manifest);
 

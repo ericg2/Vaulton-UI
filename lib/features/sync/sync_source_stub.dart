@@ -1,5 +1,7 @@
 import 'package:dio/dio.dart';
 
+import 'sync_errors.dart';
+
 class SyncSourceInfo {
   const SyncSourceInfo({
     required this.kind,
@@ -34,6 +36,12 @@ abstract class SyncSource {
   Future<Stream<List<int>>> openRead(SyncSourceEntry entry);
   Future<void> delete(SyncSourceEntry entry);
   Future<String?> hash(SyncSourceEntry entry) => Future.value(null);
+  bool get supportsWrite => false;
+  String locationFor(String relative) => relative;
+  Future<void> write(String relative, Stream<List<int>> data) =>
+      throw const SyncSourceUnavailableException(
+        'Local folders are unavailable in the browser.',
+      );
 }
 
 Future<SyncSourceInfo?> pickSyncSource() async => null;

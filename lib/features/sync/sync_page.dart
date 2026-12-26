@@ -438,6 +438,8 @@ class _SyncPageState extends ConsumerState<SyncPage> {
     var skipIfRunning = existing?.skipIfRunning ?? true;
     var enabled = existing?.enabled ?? true;
     var deleteExtras = existing?.deleteExtras ?? true;
+    var syncMode =
+        existing?.mode ?? (deleteExtras ? SyncMode.mirror : SyncMode.backup);
     var wifiOnly = existing?.wifiOnly ?? true;
     var chargingOnly = existing?.chargingOnly ?? false;
     var wakeServer = existing?.wakeServer ?? true;
@@ -569,11 +571,36 @@ class _SyncPageState extends ConsumerState<SyncPage> {
                   value: wakeServer,
                   onChanged: (v) => set(() => wakeServer = v),
                 ),
-                _SettingSwitch(
-                  title: 'Mirror to Data Folder',
-                  subtitle: 'Also remove files from the Data Folder when they are deleted from the source.',
-                  value: deleteExtras,
-                  onChanged: (v) => set(() => deleteExtras = v),
+                DropdownButtonFormField<SyncMode>(
+                  initialValue: syncMode,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Sync Mode'),
+                  items: const [
+                    DropdownMenuItem(
+                      value: SyncMode.backup,
+                      child: Text('Backup — upload only'),
+                    ),
+                    DropdownMenuItem(
+                      value: SyncMode.mirror,
+                      child: Text(
+                        'Mirror to Data Folder — one-way with deletes',
+                      ),
+                    ),
+                    DropdownMenuItem(
+                      value: SyncMode.twoway,
+                      child: Text(
+                        'Two-way — download remote changes, keep conflicts',
+                      ),
+                    ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) {
+                      set(() {
+                        syncMode = v;
+                        deleteExtras = v == SyncMode.mirror;
+                      });
+                    }
+                  },
                 ),
                 _SettingSwitch(
                   title: 'Run Automatically',
@@ -592,11 +619,11 @@ class _SyncPageState extends ConsumerState<SyncPage> {
             ),
             FilledButton(
               onPressed: () async {
-                if (remoteDir.trim() == '/' && deleteExtras) {
+                if (remoteDir.trim() == '/' && syncMode == SyncMode.mirror) {
                   final proceed = await confirm(
                     ctx,
-                    'Mirror the Entire Data Folder?',
-                    'Mirror is enabled for the Data Folder root. Files outside the source may be permanently deleted. Choose a specific destination folder if you do not intend to mirror the entire data folder.',
+                    'Mirror to the Entire Data Folder Root?',
+                    'Mirror to Data Folder is enabled for the Data Folder root. Files outside the source may be permanently deleted. Choose a specific destination folder if you do not intend to mirror the entire Data Folder.',
                     ok: 'Continue',
                     danger: true,
                   );
@@ -625,7 +652,8 @@ class _SyncPageState extends ConsumerState<SyncPage> {
                           ? '/'
                           : remoteDir.trim(),
                       enabled: enabled,
-                      deleteExtras: deleteExtras,
+                      deleteExtras: syncMode == SyncMode.mirror,
+                      mode: syncMode.name,
                       intervalMinutes: existing?.intervalMinutes ?? 60,
                       cron: scheduleCron,
                       timeZone: timeZone,

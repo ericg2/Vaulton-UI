@@ -8,7 +8,17 @@ import 'sync_source.dart';
 
 export 'sync_errors.dart';
 
-enum SyncChangeKind { add, update, delete, mkdir, replace }
+enum SyncChangeKind {
+  add,
+  update,
+  delete,
+  deleteLocal,
+  download,
+  mkdir,
+  replace,
+}
+
+enum SyncConflictPolicy { keepBoth, newerWins }
 
 class SyncChange {
   const SyncChange({
@@ -16,11 +26,13 @@ class SyncChange {
     required this.path,
     required this.bytes,
     this.source,
+    this.remote,
   });
   final SyncChangeKind kind;
   final String path;
   final int bytes;
   final SyncSourceEntry? source;
+  final SyncSourceEntry? remote;
 }
 
 class SyncPlan {
@@ -30,12 +42,14 @@ class SyncPlan {
     required this.destinationFiles,
     required this.sourceEntries,
     this.sourceHashes = const {},
+    this.remoteEntries = const [],
     this.skipReason,
   });
 
   final List<SyncChange> changes;
   final int sourceFiles, destinationFiles;
   final List<SyncSourceEntry> sourceEntries;
+  final List<SyncSourceEntry> remoteEntries;
   final Map<String, String> sourceHashes;
   final String? skipReason;
 
@@ -47,6 +61,10 @@ class SyncPlan {
   );
   Iterable<SyncChange> get deletes =>
       changes.where((x) => x.kind == SyncChangeKind.delete);
+  Iterable<SyncChange> get localDeletes =>
+      changes.where((x) => x.kind == SyncChangeKind.deleteLocal);
+  Iterable<SyncChange> get downloads =>
+      changes.where((x) => x.kind == SyncChangeKind.download);
   Iterable<SyncChange> get directories => changes.where(
     (x) =>
         x.kind == SyncChangeKind.mkdir ||
@@ -60,9 +78,10 @@ class SyncPlan {
             (x.kind == SyncChangeKind.replace && x.source?.isDir == false),
       )
       .length;
-  int get deletedFiles => deletes.length;
+  int get deletedFiles => deletes.length + localDeletes.length;
   int get uploadBytes => uploads.fold(0, (a, x) => a + x.bytes);
   int get deleteBytes => deletes.fold(0, (a, x) => a + x.bytes);
+  int get downloadBytes => downloads.fold(0, (a, x) => a + x.bytes);
 }
 
 /// Built-in noise patterns skipped in both directions unless overridden.
@@ -113,6 +132,26 @@ bool _metadataAmbiguous(int a, int b) =>
 /// Decides whether the local copy must be uploaded. Remote existence is checked
 /// first so a truncated/partial remote file heals even when the manifest says
 /// the local file is unchanged. Content hashes break ties for coarse/zero mtimes.
+bool syncLocalFileChanged(
+  SyncManifestEntry? previous,
+  SyncSourceEntry local,
+  String? localHash, {
+  bool forceFullVerify = false,
+}) {
+  if (previous == null) return true;
+  if (previous.size != local.size) return true;
+  if (previous.hash != null && localHash != null) {
+    return previous.hash != localHash;
+  }
+  if (forceFullVerify) return true;
+  final modified = local.modified.millisecondsSinceEpoch;
+  if (_metadataAmbiguous(previous.modified, modified)) {
+    // Coarse/zero mtimes without a stored hash cannot prove equality.
+    return true;
+  }
+  return false;
+}
+
 bool syncFileNeedsUpload({
   required SyncManifestEntry? previous,
   required SyncSourceEntry local,
@@ -125,35 +164,73 @@ bool syncFileNeedsUpload({
   if (remote.isDir) return true;
   if (remote.size != local.size) return true;
 
-  if (remoteHash != null && localHash != null && remoteHash != localHash)
+  if (remoteHash != null && localHash != null && remoteHash != localHash) {
     return true;
+  }
 
   if (previous != null) {
-    if (previous.size != local.size) return true;
-    if (previous.hash != null &&
-        localHash != null &&
-        previous.hash != localHash)
-      return true;
     if (previous.hash != null &&
         remoteHash != null &&
-        previous.hash != remoteHash)
-      return true;
-    final modified = local.modified.millisecondsSinceEpoch;
-    if (_metadataAmbiguous(previous.modified, modified)) {
-      if (localHash != null && previous.hash != null) {
-        return localHash != previous.hash;
-      }
-      // Coarse/zero mtimes without a stored hash cannot prove equality.
+        previous.hash != remoteHash) {
       return true;
     }
-    return false;
+    return syncLocalFileChanged(
+      previous,
+      local,
+      localHash,
+      forceFullVerify: forceFullVerify,
+    );
   }
 
   if (forceFullVerify) return true;
   // No prior manifest: adopt an existing remote file only when size agrees and
   // hashes (when both are available) agree.
-  if (localHash != null && remoteHash != null && localHash != remoteHash)
+  if (localHash != null && remoteHash != null && localHash != remoteHash) {
     return true;
+  }
+  return false;
+}
+
+/// Generates a non-clobbering conflict path next to [path].
+String syncConflictPath(
+  String path, {
+  required String suffix,
+  Set<String> existing = const {},
+}) {
+  final slash = path.lastIndexOf('/');
+  final dir = slash >= 0 ? path.substring(0, slash + 1) : '';
+  final name = slash >= 0 ? path.substring(slash + 1) : path;
+  final dot = name.lastIndexOf('.');
+  final stem = dot > 0 ? name.substring(0, dot) : name;
+  final ext = dot > 0 ? name.substring(dot) : '';
+  var candidate = '$dir$stem (conflict $suffix)$ext';
+  var index = 2;
+  while (existing.contains(candidate)) {
+    candidate = '$dir$stem (conflict $suffix $index)$ext';
+    index++;
+  }
+  return candidate;
+}
+
+bool _remoteChanged(
+  SyncManifestEntry? previous,
+  SyncSourceEntry remote,
+  String? remoteHash,
+) {
+  if (previous == null) return true;
+  if (previous.remoteSize != null && previous.remoteSize != remote.size)
+    return true;
+  if (previous.remoteModified != null &&
+      previous.remoteModified != remote.modified.millisecondsSinceEpoch) {
+    return true;
+  }
+  if (previous.remoteHash != null &&
+      remoteHash != null &&
+      previous.remoteHash != remoteHash) {
+    return true;
+  }
+  // Older manifests lack remote metadata: assume the remote did not change so
+  // upgrades do not trigger a mass download.
   return false;
 }
 
@@ -163,10 +240,13 @@ SyncPlan planSyncChanges({
   required List<SyncSourceEntry> remote,
   required Map<String, SyncManifestEntry> manifest,
   required bool deleteExtras,
+  SyncMode mode = SyncMode.mirror,
+  SyncConflictPolicy conflictPolicy = SyncConflictPolicy.keepBoth,
   List<String> excludes = kDefaultSyncExcludes,
   Map<String, String> localHashes = const {},
   Map<String, String> remoteHashes = const {},
   bool forceFullVerify = false,
+  String conflictSuffix = '',
 }) {
   final localBy = {
     for (final e in local)
@@ -180,7 +260,18 @@ SyncPlan planSyncChanges({
           !isExcludedSyncPath(e.relative, patterns: excludes))
         e.relative: e,
   };
+  final effectiveMode = mode;
   final changes = <SyncChange>[];
+  final reserved = <String>{...localBy.keys, ...remoteBy.keys};
+
+  bool localChanged(SyncSourceEntry e) {
+    return syncLocalFileChanged(
+      manifest[e.relative],
+      e,
+      localHashes[e.relative],
+      forceFullVerify: forceFullVerify,
+    );
+  }
 
   for (final e in localBy.values) {
     final r = remoteBy[e.relative];
@@ -206,16 +297,39 @@ SyncPlan planSyncChanges({
       }
       continue;
     }
+    final prev = manifest[e.relative];
     if (r == null) {
-      changes.add(
-        SyncChange(
-          kind: SyncChangeKind.add,
-          path: e.relative,
-          bytes: e.size,
-          source: e,
-        ),
-      );
-    } else if (r.isDir) {
+      if (effectiveMode == SyncMode.twoway && prev != null) {
+        final changed = localChanged(e);
+        if (!changed) {
+          // Local file was deleted; propagate deletion to the remote.
+          changes.add(
+            SyncChange(kind: SyncChangeKind.delete, path: e.relative, bytes: 0),
+          );
+        } else {
+          // Remote vanished while the local file changed: keep the local edit.
+          changes.add(
+            SyncChange(
+              kind: SyncChangeKind.update,
+              path: e.relative,
+              bytes: e.size,
+              source: e,
+            ),
+          );
+        }
+      } else {
+        changes.add(
+          SyncChange(
+            kind: SyncChangeKind.add,
+            path: e.relative,
+            bytes: e.size,
+            source: e,
+          ),
+        );
+      }
+      continue;
+    }
+    if (r.isDir) {
       changes.add(
         SyncChange(
           kind: SyncChangeKind.replace,
@@ -224,14 +338,117 @@ SyncPlan planSyncChanges({
           source: e,
         ),
       );
-    } else if (syncFileNeedsUpload(
-      previous: manifest[e.relative],
-      local: e,
-      remote: r,
-      localHash: localHashes[e.relative],
-      remoteHash: remoteHashes[e.relative],
-      forceFullVerify: forceFullVerify,
-    )) {
+      continue;
+    }
+
+    if (effectiveMode != SyncMode.twoway || prev == null) {
+      if (mode == SyncMode.twoway &&
+          prev == null &&
+          r.size == e.size &&
+          !forceFullVerify) {
+        // Initial two-way adoption: both sides already agree by size.
+        continue;
+      }
+      if (syncFileNeedsUpload(
+        previous: prev,
+        local: e,
+        remote: r,
+        localHash: localHashes[e.relative],
+        remoteHash: remoteHashes[e.relative],
+        forceFullVerify: forceFullVerify,
+      )) {
+        changes.add(
+          SyncChange(
+            kind: SyncChangeKind.update,
+            path: e.relative,
+            bytes: e.size,
+            source: e,
+          ),
+        );
+      }
+      continue;
+    }
+
+    final lChanged = localChanged(e);
+    final rChanged = _remoteChanged(prev, r, remoteHashes[e.relative]);
+    if (!lChanged && !rChanged) {
+      if (r.size != e.size) {
+        changes.add(
+          SyncChange(
+            kind: SyncChangeKind.download,
+            path: e.relative,
+            bytes: r.size,
+            remote: r,
+          ),
+        );
+      }
+      continue;
+    }
+    if (lChanged && !rChanged) {
+      changes.add(
+        SyncChange(
+          kind: SyncChangeKind.update,
+          path: e.relative,
+          bytes: e.size,
+          source: e,
+        ),
+      );
+      continue;
+    }
+    if (!lChanged && rChanged) {
+      changes.add(
+        SyncChange(
+          kind: SyncChangeKind.download,
+          path: e.relative,
+          bytes: r.size,
+          remote: r,
+        ),
+      );
+      continue;
+    }
+    // Both changed.
+    if (conflictPolicy == SyncConflictPolicy.newerWins) {
+      if (r.modified.millisecondsSinceEpoch >
+          e.modified.millisecondsSinceEpoch) {
+        changes.add(
+          SyncChange(
+            kind: SyncChangeKind.download,
+            path: e.relative,
+            bytes: r.size,
+            remote: r,
+          ),
+        );
+      } else {
+        changes.add(
+          SyncChange(
+            kind: SyncChangeKind.update,
+            path: e.relative,
+            bytes: e.size,
+            source: e,
+          ),
+        );
+      }
+    } else {
+      final suffix = conflictSuffix.isEmpty
+          ? DateTime.fromMillisecondsSinceEpoch(
+              0,
+              isUtc: true,
+            ).toIso8601String().replaceAll(RegExp(r'[^0-9A-Za-z]+'), '-')
+          : conflictSuffix;
+      final conflict = syncConflictPath(
+        e.relative,
+        suffix: suffix,
+        existing: reserved,
+      );
+      reserved.add(conflict);
+      changes.add(
+        SyncChange(
+          kind: SyncChangeKind.download,
+          path: conflict,
+          bytes: r.size,
+          remote: r,
+        ),
+      );
       changes.add(
         SyncChange(
           kind: SyncChangeKind.update,
@@ -243,7 +460,49 @@ SyncPlan planSyncChanges({
     }
   }
 
-  if (deleteExtras) {
+  if (effectiveMode == SyncMode.twoway) {
+    for (final r in remoteBy.values) {
+      if (localBy.containsKey(r.relative)) continue;
+      final prev = manifest[r.relative];
+      if (r.isDir) {
+        if (prev == null) {
+          changes.add(
+            SyncChange(kind: SyncChangeKind.mkdir, path: r.relative, bytes: 0),
+          );
+        }
+        continue;
+      }
+      if (prev == null) {
+        changes.add(
+          SyncChange(
+            kind: SyncChangeKind.download,
+            path: r.relative,
+            bytes: r.size,
+            remote: r,
+          ),
+        );
+      } else if (_remoteChanged(prev, r, remoteHashes[r.relative])) {
+        // Remote changed while the local copy was deleted; preserve the remote.
+        changes.add(
+          SyncChange(
+            kind: SyncChangeKind.download,
+            path: r.relative,
+            bytes: r.size,
+            remote: r,
+          ),
+        );
+      } else {
+        // Local deletion propagates to the remote.
+        changes.add(
+          SyncChange(
+            kind: SyncChangeKind.delete,
+            path: r.relative,
+            bytes: r.size,
+          ),
+        );
+      }
+    }
+  } else if (deleteExtras) {
     final sourcePaths = localBy.keys.toSet();
     final replaceRoots = {
       for (final e in localBy.values)
@@ -279,6 +538,7 @@ SyncPlan planSyncChanges({
     sourceFiles: local.length,
     destinationFiles: remote.length,
     sourceEntries: local,
+    remoteEntries: remote,
     sourceHashes: localHashes,
   );
 }

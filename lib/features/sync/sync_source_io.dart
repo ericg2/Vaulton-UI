@@ -46,6 +46,14 @@ abstract class SyncSource {
 
   /// SHA-256 of the full entry contents, or null when the provider cannot hash.
   Future<String?> hash(SyncSourceEntry entry);
+
+  bool get supportsWrite;
+
+  /// Resolves a relative path to a local entry location for downloads.
+  String locationFor(String relative);
+
+  /// Writes downloaded content atomically (temp + rename where supported).
+  Future<void> write(String relative, Stream<List<int>> data);
 }
 
 class _PathSource implements SyncSource {
@@ -95,6 +103,38 @@ class _PathSource implements SyncSource {
       rethrow;
     }
     return out;
+  }
+
+  @override
+  bool get supportsWrite => true;
+
+  @override
+  String locationFor(String relative) =>
+      p.joinAll([root, ...relative.split('/')]);
+
+  @override
+  Future<void> write(String relative, Stream<List<int>> data) async {
+    final target = File(locationFor(relative));
+    await target.parent.create(recursive: true);
+    final tmp = File(
+      '${target.path}.${DateTime.now().microsecondsSinceEpoch}.sync.tmp',
+    );
+    final sink = tmp.openWrite();
+    try {
+      await sink.addStream(data);
+      await sink.flush();
+    } finally {
+      await sink.close();
+    }
+    try {
+      if (Platform.isWindows && await target.exists()) {
+        await target.delete();
+      }
+      await tmp.rename(target.path);
+    } catch (_) {
+      if (await tmp.exists()) await tmp.delete();
+      rethrow;
+    }
   }
 
   @override
@@ -219,6 +259,20 @@ class _SafSource implements SyncSource {
   @override
   Future<Stream<List<int>>> openRead(SyncSourceEntry entry) =>
       _saf.readFileStream(entry.location);
+  @override
+  bool get supportsWrite => false;
+
+  @override
+  String locationFor(String relative) =>
+      relative.isEmpty ? root : '$root/$relative';
+
+  @override
+  Future<void> write(String relative, Stream<List<int>> data) {
+    throw const SyncSourceUnavailableException(
+      'Downloading remote changes into a SAF folder is not supported yet.',
+    );
+  }
+
   @override
   Future<void> delete(SyncSourceEntry entry) => _saf.delete(entry.location);
 
