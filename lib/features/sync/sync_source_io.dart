@@ -1,54 +1,121 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:io';
+
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:path/path.dart' as p;
 import 'package:saf/saf.dart';
+import 'package:crypto/crypto.dart';
+
+import 'sync_errors.dart';
 
 class SyncSourceInfo {
-  const SyncSourceInfo({required this.kind, required this.location, required this.label});
+  const SyncSourceInfo({
+    required this.kind,
+    required this.location,
+    required this.label,
+  });
   final String kind, location, label;
 }
+
 class SyncSourceEntry {
-  const SyncSourceEntry({required this.relative, required this.size, required this.modified, required this.isDir, required this.location});
+  const SyncSourceEntry({
+    required this.relative,
+    required this.size,
+    required this.modified,
+    required this.isDir,
+    required this.location,
+    this.hash,
+  });
   final String relative, location;
   final int size;
   final DateTime modified;
   final bool isDir;
+  final String? hash;
 }
+
 abstract class SyncSource {
-  Future<List<SyncSourceEntry>> scan({CancelToken? cancel, void Function(SyncSourceEntry)? onEntry, void Function(String relative)? onDirectory});
+  Future<List<SyncSourceEntry>> scan({
+    CancelToken? cancel,
+    void Function(SyncSourceEntry)? onEntry,
+    void Function(String relative)? onDirectory,
+  });
   Future<Stream<List<int>>> openRead(SyncSourceEntry entry);
   Future<void> delete(SyncSourceEntry entry);
+
+  /// SHA-256 of the full entry contents, or null when the provider cannot hash.
+  Future<String?> hash(SyncSourceEntry entry);
 }
+
 class _PathSource implements SyncSource {
   _PathSource(this.root);
   final String root;
   @override
-  Future<List<SyncSourceEntry>> scan({CancelToken? cancel, void Function(SyncSourceEntry)? onEntry, void Function(String relative)? onDirectory}) async {
+  Future<List<SyncSourceEntry>> scan({
+    CancelToken? cancel,
+    void Function(SyncSourceEntry)? onEntry,
+    void Function(String relative)? onDirectory,
+  }) async {
     final out = <SyncSourceEntry>[];
     final dir = Directory(root);
-    if (!await dir.exists()) throw Exception('Source folder is no longer available.');
-    await for (final e in dir.list(recursive: true, followLinks: false)) {
-      _throwIfCancelled(cancel);
-      try {
-        final st = await e.stat();
-        final entry = SyncSourceEntry(relative: p.relative(e.path, from: root).replaceAll('\\', '/'),
-          size: e is File ? st.size : 0, modified: st.modified, isDir: e is Directory, location: e.path);
-        out.add(entry);
-        onEntry?.call(entry);
-      } catch (_) {}
+    if (!await dir.exists()) {
+      throw const SyncSourceUnavailableException();
+    }
+    try {
+      await for (final e in dir.list(recursive: true, followLinks: false)) {
+        _throwIfCancelled(cancel);
+        // Never follow symlinks: a linked directory could escape the chosen root
+        // or create a cycle, and a linked file could upload outside its contents.
+        if (e is Link) continue;
+        try {
+          final st = await e.stat();
+          final entry = SyncSourceEntry(
+            relative: p.relative(e.path, from: root).replaceAll('\\', '/'),
+            size: e is File ? st.size : 0,
+            modified: st.modified,
+            isDir: e is Directory,
+            location: e.path,
+          );
+          out.add(entry);
+          onEntry?.call(entry);
+        } catch (_) {}
+      }
+    } on SyncException {
+      rethrow;
+    } on FileSystemException catch (error) {
+      if (!await dir.exists()) {
+        throw const SyncSourceUnavailableException();
+      }
+      // Files disappearing while scanning are normal; report the failure only
+      // when the source root itself became unavailable.
+      if (error.osError != null && error.osError!.errorCode == 2) {
+        throw const SyncSourceUnavailableException();
+      }
+      rethrow;
     }
     return out;
   }
+
   @override
-  Future<Stream<List<int>>> openRead(SyncSourceEntry entry) async => File(entry.location).openRead();
+  Future<Stream<List<int>>> openRead(SyncSourceEntry entry) async =>
+      File(entry.location).openRead();
+
   @override
-  Future<void> delete(SyncSourceEntry entry) async => FileSystemEntity.typeSync(entry.location) == FileSystemEntityType.directory
+  Future<String?> hash(SyncSourceEntry entry) async {
+    if (entry.isDir) return null;
+    final digest = await sha256.bind(File(entry.location).openRead()).first;
+    return digest.toString();
+  }
+
+  @override
+  Future<void> delete(SyncSourceEntry entry) async =>
+      FileSystemEntity.typeSync(entry.location) ==
+          FileSystemEntityType.directory
       ? Directory(entry.location).delete(recursive: true)
       : File(entry.location).delete();
 }
+
 class _SafSource implements SyncSource {
   _SafSource(this.root);
   final String root;
@@ -135,15 +202,32 @@ class _SafSource implements SyncSource {
 
     // SAF queries are relatively expensive. A small fixed pool overlaps folder
     // listings without flooding document providers with unbounded requests.
-    await Future.wait(List.generate(4, (_) => worker()));
+    try {
+      await Future.wait(List.generate(4, (_) => worker()));
+    } on SyncException {
+      rethrow;
+    } on DioException catch (error) {
+      if (CancelToken.isCancel(error)) rethrow;
+      throw SyncSourceUnavailableException(
+        'Source folder is unavailable. $error',
+      );
+    }
     _throwIfCancelled(cancel);
     return out;
   }
 
   @override
-  Future<Stream<List<int>>> openRead(SyncSourceEntry entry) => _saf.readFileStream(entry.location);
+  Future<Stream<List<int>>> openRead(SyncSourceEntry entry) =>
+      _saf.readFileStream(entry.location);
   @override
   Future<void> delete(SyncSourceEntry entry) => _saf.delete(entry.location);
+
+  @override
+  Future<String?> hash(SyncSourceEntry entry) async {
+    if (entry.isDir) return null;
+    final digest = await sha256.bind(await openRead(entry)).first;
+    return digest.toString();
+  }
 }
 
 Future<SyncSourceInfo?> pickSyncSource() async {
@@ -152,11 +236,15 @@ Future<SyncSourceInfo?> pickSyncSource() async {
     if (dir == null) return null;
     return SyncSourceInfo(kind: 'saf', location: dir.uri, label: dir.name);
   }
-  final path = await FilePicker.getDirectoryPath(dialogTitle: 'Choose Source Folder');
+  final path = await FilePicker.getDirectoryPath(
+    dialogTitle: 'Choose Source Folder',
+  );
   if (path == null) return null;
   return SyncSourceInfo(kind: 'path', location: path, label: p.basename(path));
 }
-SyncSource openSyncSource(SyncSourceInfo info) => info.kind == 'saf' ? _SafSource(info.location) : _PathSource(info.location);
+
+SyncSource openSyncSource(SyncSourceInfo info) =>
+    info.kind == 'saf' ? _SafSource(info.location) : _PathSource(info.location);
 
 void _throwIfCancelled(CancelToken? cancel) {
   if (cancel?.isCancelled == true) throw _cancelledException();

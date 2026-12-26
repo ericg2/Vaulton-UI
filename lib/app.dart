@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart' as mui;
+
 import 'core/providers.dart';
 import 'core/theme.dart';
 import 'features/auth/login_page.dart';
@@ -10,6 +11,7 @@ import 'features/auth/splash_page.dart';
 import 'features/settings/settings_page.dart' show kAppVersion;
 import 'features/settings/update_service.dart';
 import 'features/shell/shell.dart';
+import 'features/sync/sync_scheduler.dart';
 
 final navigatorKey = GlobalKey<NavigatorState>();
 
@@ -19,19 +21,28 @@ class VaultonApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final mode = ref.watch(settingsProvider.select((s) => s.themeMode));
-    return DynamicColorBuilder(builder: (light, dark) {
-      final l = light == null ? ColorScheme.fromSeed(seedColor: seedColor) : _fromDynamicScheme(light);
-      final d = dark == null ? ColorScheme.fromSeed(seedColor: seedColor, brightness: Brightness.dark) : _fromDynamicScheme(dark);
-      return MaterialApp(
-        title: 'Vaulton',
-        navigatorKey: navigatorKey,
-        debugShowCheckedModeBanner: false,
-        theme: buildTheme(l),
-        darkTheme: buildTheme(d),
-        themeMode: mode,
-        home: const AuthGate(),
-      );
-    });
+    return DynamicColorBuilder(
+      builder: (light, dark) {
+        final l = light == null
+            ? ColorScheme.fromSeed(seedColor: seedColor)
+            : _fromDynamicScheme(light);
+        final d = dark == null
+            ? ColorScheme.fromSeed(
+                seedColor: seedColor,
+                brightness: Brightness.dark,
+              )
+            : _fromDynamicScheme(dark);
+        return MaterialApp(
+          title: 'Vaulton',
+          navigatorKey: navigatorKey,
+          debugShowCheckedModeBanner: false,
+          theme: buildTheme(l),
+          darkTheme: buildTheme(d),
+          themeMode: mode,
+          home: const SyncSchedulerHost(child: AuthGate()),
+        );
+      },
+    );
   }
 }
 
@@ -49,8 +60,10 @@ class _AuthGateState extends ConsumerState<AuthGate> {
   @override
   void initState() {
     super.initState();
-    if (!kIsWeb && (defaultTargetPlatform == TargetPlatform.android ||
-        defaultTargetPlatform == TargetPlatform.windows || defaultTargetPlatform == TargetPlatform.linux)) {
+    if (!kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.windows ||
+            defaultTargetPlatform == TargetPlatform.linux)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
           UpdateService.checkAndInstall(
@@ -78,7 +91,10 @@ class _AuthGateState extends ConsumerState<AuthGate> {
       switchOutCurve: Curves.easeInCubic,
       transitionBuilder: (c, a) => FadeTransition(
         opacity: a,
-        child: ScaleTransition(scale: Tween<double>(begin: 0.98, end: 1).animate(a), child: c),
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.98, end: 1).animate(a),
+          child: c,
+        ),
       ),
       child: child,
     );

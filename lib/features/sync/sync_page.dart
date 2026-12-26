@@ -208,7 +208,6 @@ class _SyncPageState extends ConsumerState<SyncPage> {
   final Map<String, SyncPlan> _plans = {};
   final Map<String, List<SyncSourceEntry>> _safeCleanup = {};
   Timer? _poll;
-  Timer? _desktopSchedule;
   final Map<String, CancelToken> _cancelTokens = {};
   final Set<String> _activeSyncIds = {};
   bool _loading = true, _wasVisible = true;
@@ -221,10 +220,6 @@ class _SyncPageState extends ConsumerState<SyncPage> {
     _poll = Timer.periodic(const Duration(seconds: 5), (_) {
       if (mounted && TickerMode.valuesOf(context).enabled) _refreshStatus();
     });
-    _desktopSchedule = Timer.periodic(
-      const Duration(seconds: 30),
-      (_) => _runDueDesktop(),
-    );
   }
 
   @override
@@ -238,7 +233,6 @@ class _SyncPageState extends ConsumerState<SyncPage> {
   @override
   void dispose() {
     _poll?.cancel();
-    _desktopSchedule?.cancel();
     for (final token in _cancelTokens.values) {
       token.cancel('Sync cancelled');
     }
@@ -345,7 +339,8 @@ class _SyncPageState extends ConsumerState<SyncPage> {
       if (destination != null && !canUseDataFolderNow(destination)) {
         next[p.id] = SyncRunStatus(
           phase: 'Paused',
-          message: 'Unlock the destination Data Folder in Storage before syncing.',
+          message:
+              'Unlock the destination Data Folder in Storage before syncing.',
         );
         continue;
       }
@@ -368,12 +363,19 @@ class _SyncPageState extends ConsumerState<SyncPage> {
   }
 
   /// A compact fingerprint of everything the sync cards show.
-  String _signature(List<SyncProfile> profiles, Map<String, SyncRunStatus> status) {
+  String _signature(
+    List<SyncProfile> profiles,
+    Map<String, SyncRunStatus> status,
+  ) {
     final b = StringBuffer();
     for (final p in profiles) {
-      b.write('${p.id}|${p.name}|${p.enabled}|${p.lastRun}|${p.nextRun}|${p.deleteExtras}|${p.intervalMinutes}|${p.cron}|${p.timeZone}|${p.remoteDir}|${p.sourceLocation}|');
+      b.write(
+        '${p.id}|${p.name}|${p.enabled}|${p.lastRun}|${p.nextRun}|${p.deleteExtras}|${p.intervalMinutes}|${p.cron}|${p.timeZone}|${p.remoteDir}|${p.sourceLocation}|',
+      );
       final s = status[p.id];
-      b.write('${s?.phase}|${s?.message}|${s?.error}|${s?.running}|${s?.current}|${s?.bytesDone}|${s?.bytesTotal}|${s?.completed}|${s?.failed}|${s?.totalFiles}|');
+      b.write(
+        '${s?.phase}|${s?.message}|${s?.error}|${s?.running}|${s?.current}|${s?.bytesDone}|${s?.bytesTotal}|${s?.completed}|${s?.failed}|${s?.totalFiles}|',
+      );
       b.write(';');
     }
     return b.toString();
@@ -401,7 +403,11 @@ class _SyncPageState extends ConsumerState<SyncPage> {
 
   Future<void> _add() async {
     if (!_points.any(canUseDataFolderNow)) {
-      toast(context, 'Unlock a Data Folder in Storage before creating a sync.', error: true);
+      toast(
+        context,
+        'Unlock a Data Folder in Storage before creating a sync.',
+        error: true,
+      );
       return;
     }
     final source = await pickSyncSource();
@@ -422,7 +428,8 @@ class _SyncPageState extends ConsumerState<SyncPage> {
   ) async {
     var source = initialSource;
     var name = existing?.name ?? source.label;
-    var pointId = existing?.pointId ?? _points.firstWhere(canUseDataFolderNow).id;
+    var pointId =
+        existing?.pointId ?? _points.firstWhere(canUseDataFolderNow).id;
     var remoteDir = existing?.remoteDir ?? '/${source.label}';
     final deviceTz = await deviceTimeZone();
     if (!mounted) return null;
@@ -441,19 +448,30 @@ class _SyncPageState extends ConsumerState<SyncPage> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, set) => AlertDialog(
-          title: Text(existing == null ? 'Create Sync' : 'Edit Sync'),
+          title: Text(
+            existing == null
+                ? 'Mirror to Data Folder'
+                : 'Edit Mirror to Data Folder',
+          ),
           insetPadding: const EdgeInsets.symmetric(
             horizontal: 16,
             vertical: 24,
           ),
           content: SizedBox(
             width: 520,
-            height: (MediaQuery.sizeOf(ctx).height - MediaQuery.viewInsetsOf(ctx).bottom - 200)
-                .clamp(120.0, 560.0)
-                .toDouble(),
+            height:
+                (MediaQuery.sizeOf(ctx).height -
+                        MediaQuery.viewInsetsOf(ctx).bottom -
+                        200)
+                    .clamp(120.0, 560.0)
+                    .toDouble(),
             child: ListView(
               children: [
-                _syncEditorHeading(ctx, 'Folders', 'Choose what to copy and where it should go.'),
+                _syncEditorHeading(
+                  ctx,
+                  'Folders',
+                  'Choose what to copy and where it should go.',
+                ),
                 TextField(
                   controller: nameCtl,
                   decoration: const InputDecoration(labelText: 'Name'),
@@ -492,7 +510,11 @@ class _SyncPageState extends ConsumerState<SyncPage> {
                   const _RootWarning(),
                 ],
                 const SizedBox(height: 18),
-                _syncEditorHeading(ctx, 'Schedule', 'Choose when automatic syncing should run.'),
+                _syncEditorHeading(
+                  ctx,
+                  'Schedule',
+                  'Choose when automatic syncing should run.',
+                ),
                 CronField(controller: cronCtl),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
@@ -511,14 +533,22 @@ class _SyncPageState extends ConsumerState<SyncPage> {
                   },
                 ),
                 const SizedBox(height: 18),
-                _syncEditorHeading(ctx, 'Sync Options', 'Choose how files are handled each time.'),
+                _syncEditorHeading(
+                  ctx,
+                  'Sync Options',
+                  'Choose how files are handled each time.',
+                ),
                 _SettingSwitch(
                   title: 'Skip if Already Running',
                   value: skipIfRunning,
                   onChanged: (v) => set(() => skipIfRunning = v),
                 ),
                 const SizedBox(height: 14),
-                _syncEditorHeading(ctx, 'More Options', 'Choose when automatic syncing can run.'),
+                _syncEditorHeading(
+                  ctx,
+                  'More Options',
+                  'Choose when automatic syncing can run.',
+                ),
                 if (backgroundSupported) ...[
                   _SettingSwitch(
                     title: 'Only on Wi-Fi or Unlimited Connections',
@@ -540,8 +570,8 @@ class _SyncPageState extends ConsumerState<SyncPage> {
                   onChanged: (v) => set(() => wakeServer = v),
                 ),
                 _SettingSwitch(
-                  title: 'Mirror Destination',
-                  subtitle: 'Also remove files from the destination when they are deleted from the source.',
+                  title: 'Mirror to Data Folder',
+                  subtitle: 'Also remove files from the Data Folder when they are deleted from the source.',
                   value: deleteExtras,
                   onChanged: (v) => set(() => deleteExtras = v),
                 ),
@@ -626,31 +656,6 @@ class _SyncPageState extends ConsumerState<SyncPage> {
     return result;
   }
 
-  Future<void> _runDueDesktop() async {
-    if (!isDesktop || !mounted) return;
-    final now = DateTime.now().millisecondsSinceEpoch;
-    for (final p in [..._profiles]) {
-      if (!p.enabled || _status[p.id]?.running == true) continue;
-      final destination = _points.where((x) => x.id == p.pointId).firstOrNull;
-      if (destination != null && !canUseDataFolderNow(destination)) {
-        _status[p.id] = SyncRunStatus(
-          phase: 'Paused',
-          message: 'Unlock the destination Data Folder in Storage before syncing.',
-        );
-        continue;
-      }
-      if (p.nextRun > 0 && now < p.nextRun) continue;
-      try {
-        await runScheduledSync(
-          ref.read(apiClientProvider),
-          ref.read(prefsProvider),
-          p,
-        );
-      } catch (_) {}
-    }
-    await _refreshStatus();
-  }
-
   Future<void> _cancelRun(String id) async {
     final token = _cancelTokens[id];
     if (token != null) {
@@ -667,7 +672,11 @@ class _SyncPageState extends ConsumerState<SyncPage> {
     final id = p.id;
     final destination = _points.where((x) => x.id == p.pointId).firstOrNull;
     if (destination != null && !canUseDataFolderNow(destination)) {
-      if (mounted) toast(context, 'Unlock the destination Data Folder in Storage before syncing.');
+      if (mounted)
+        toast(
+          context,
+          'Unlock the destination Data Folder in Storage before syncing.',
+        );
       return;
     }
     final cancel = CancelToken();
@@ -815,14 +824,16 @@ class _SyncPageState extends ConsumerState<SyncPage> {
         }
 
         return AlertDialog(
-          title: const Text('Review Sync'),
+          title: const Text('Review Mirror to Data Folder'),
           insetPadding: const EdgeInsets.symmetric(
             horizontal: 16,
             vertical: 24,
           ),
           content: SizedBox(
             width: 560,
-            height: (MediaQuery.sizeOf(ctx).height - 200).clamp(120.0, 560.0).toDouble(),
+            height: (MediaQuery.sizeOf(ctx).height - 200)
+                .clamp(120.0, 560.0)
+                .toDouble(),
             child: ListView(
               shrinkWrap: true,
               children: [
@@ -963,7 +974,9 @@ class _SyncPageState extends ConsumerState<SyncPage> {
                 }
               },
               child: Text(
-                plan.deletedFiles > 0 ? 'Delete Files and Sync' : 'Start Sync',
+                plan.deletedFiles > 0
+                    ? 'Delete Files and Mirror'
+                    : 'Start Mirror',
               ),
             ),
           ],
@@ -1036,7 +1049,9 @@ class _SyncPageState extends ConsumerState<SyncPage> {
           ),
           content: SizedBox(
             width: 620,
-            height: (MediaQuery.sizeOf(ctx).height - 200).clamp(120.0, 620.0).toDouble(),
+            height: (MediaQuery.sizeOf(ctx).height - 200)
+                .clamp(120.0, 620.0)
+                .toDouble(),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1155,7 +1170,7 @@ class _SyncPageState extends ConsumerState<SyncPage> {
         .length;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Sync'),
+        title: const Text('Mirror to Data Folder'),
         actions: [
           if (desktop)
             IconButton(
@@ -1551,7 +1566,11 @@ class _SyncPageState extends ConsumerState<SyncPage> {
                             children: [
                               _chip(describeCron(p.cron, context)),
                               _chip(p.timeZone),
-                              _chip(p.deleteExtras ? 'Mirror' : 'Keep Extras'),
+                              _chip(
+                                p.deleteExtras
+                                    ? 'Mirror to Data Folder'
+                                    : 'Keep Extras',
+                              ),
                               if (p.skipIfRunning) _chip('Skip if Running'),
                               if (p.nextRun > 0)
                                 _chip(
