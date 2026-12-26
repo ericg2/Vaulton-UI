@@ -695,22 +695,36 @@ Future<void> _applySyncPlan(
             _throwIfCancelled(cancel);
             final stream = await source.openRead(src);
             var sentSoFar = 0;
-            await transfer.uploadStream(
-              pointId: profile.pointId,
-              remotePath: remote,
-              stream: stream,
-              size: src.size,
-              overwrite: true,
-              onProgress: (sent, _) {
-                // Retries can report a lower count; keep each file monotonic.
-                if (sent > sentSoFar) {
-                  status.bytesDone += sent - sentSoFar;
-                  sentSoFar = sent;
-                }
-                onProgress?.call(status);
-              },
-              cancel: cancel,
-            );
+            void report(int sent) {
+              // Retries can report a lower count; keep each file monotonic.
+              if (sent > sentSoFar) {
+                status.bytesDone += sent - sentSoFar;
+                sentSoFar = sent;
+              }
+              onProgress?.call(status);
+            }
+
+            if (src.size >= 4 * 1024 * 1024) {
+              await transfer.uploadStreamResumable(
+                pointId: profile.pointId,
+                remotePath: remote,
+                stream: stream,
+                size: src.size,
+                overwrite: true,
+                onProgress: (sent, _) => report(sent),
+                cancel: cancel,
+              );
+            } else {
+              await transfer.uploadStream(
+                pointId: profile.pointId,
+                remotePath: remote,
+                stream: stream,
+                size: src.size,
+                overwrite: true,
+                onProgress: (sent, _) => report(sent),
+                cancel: cancel,
+              );
+            }
             if (attempt == 0 && src.size > sentSoFar) {
               status.bytesDone += src.size - sentSoFar;
             }
