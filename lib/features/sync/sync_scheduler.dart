@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/providers.dart';
 import '../../platform/desktop_window.dart';
+import 'sync_agent.dart';
 import 'sync_models.dart';
 import 'sync_service.dart';
 
@@ -20,33 +21,38 @@ class SyncSchedulerHost extends ConsumerStatefulWidget {
 }
 
 class _SyncSchedulerHostState extends ConsumerState<SyncSchedulerHost> {
-  Timer? _timer;
-  bool _running = false;
+  SyncAgent? _agent;
 
   @override
   void initState() {
     super.initState();
     if (isDesktop) {
-      _timer = Timer.periodic(const Duration(seconds: 30), (_) => _runDue());
+      _agent = SyncAgent(reconcile: _runDue)..start();
       Future<void>.delayed(const Duration(seconds: 3), _runDue);
     }
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _agent?.stop();
     super.dispose();
   }
 
   Future<void> _runDue() async {
-    if (_running || !mounted) return;
+    if (!mounted) return;
     final auth = ref.read(authProvider);
     if (auth.status != AuthStatus.signedIn) return;
-    _running = true;
     try {
       final prefs = ref.read(prefsProvider);
       final api = ref.read(apiClientProvider);
       final profiles = SyncProfile.loadAll(prefs);
+      // Watcher reattachment is cheap and keeps folder changes responsive
+      // without scanning the remote on every periodic tick.
+      _agent?.syncWatches(
+        profiles
+            .where((p) => p.enabled && p.sourceKind == 'path')
+            .map((p) => p.sourceLocation),
+      );
       final now = DateTime.now().millisecondsSinceEpoch;
       for (final p in profiles) {
         if (!p.enabled) continue;
@@ -55,9 +61,7 @@ class _SyncSchedulerHostState extends ConsumerState<SyncSchedulerHost> {
           await runScheduledSync(api, prefs, p);
         } catch (_) {}
       }
-    } finally {
-      _running = false;
-    }
+    } finally {}
   }
 
   @override
