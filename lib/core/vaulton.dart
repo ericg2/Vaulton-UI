@@ -1050,7 +1050,8 @@ class Vaulton {
     },
   );
 
-  Future<List<Json>> listShares() async => _list(await _req('GET', '/shares'));
+  Future<List<Json>> listShares() async =>
+      (await _req('GET', '/shares') as List).map(toJson).toList();
 
   Future<void> revokeShare(String id) async =>
       _req('DELETE', '/shares/${_e(id)}');

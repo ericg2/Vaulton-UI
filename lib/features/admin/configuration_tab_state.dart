@@ -1249,7 +1249,7 @@ class _ConfigurationTabState extends ConsumerState<ConfigurationTab> {
   Future<void> _editNotifications() async {
     final f = await formDialog(
       context,
-      'Webhook Notifications',
+      'Notifications',
       [
         FieldSpec(
           'url',
@@ -1259,11 +1259,25 @@ class _ConfigurationTabState extends ConsumerState<ConfigurationTab> {
         ),
         FieldSpec(
           'secret',
-          'Signing Secret',
+          'Webhook Signing Secret',
           kind: 'secret',
           hint: _notifications['hasWebhookSecret'] == true
               ? 'Leave blank to keep the saved secret.'
               : 'Optional. Requests are signed with HMAC-SHA256.',
+        ),
+        FieldSpec(
+          'ntfyUrl',
+          'Ntfy Topic URL',
+          initial: '${_notifications['ntfyUrl'] ?? ''}',
+          hint: 'Optional ntfy topic URL, for example https://ntfy.sh/vaulton-alerts.',
+        ),
+        FieldSpec(
+          'ntfyToken',
+          'Ntfy Token',
+          kind: 'secret',
+          hint: _notifications['hasNtfyToken'] == true
+              ? 'Leave blank to keep the saved token.'
+              : 'Optional bearer/access token for ntfy.',
         ),
         FieldSpec(
           'jobs',
@@ -1289,7 +1303,7 @@ class _ConfigurationTabState extends ConsumerState<ConfigurationTab> {
         ),
       ],
       ok: 'Save Notifications',
-      intro: 'Vaulton sends JSON webhooks for configured failure events. The signing secret is encrypted at rest.',
+      intro: 'Vaulton can send JSON webhooks and/or ntfy notifications for configured failure events. Secrets are encrypted at rest.',
     );
     if (f == null || !mounted) return;
     final timeout = int.tryParse(f['timeout'] ?? '');
@@ -1303,6 +1317,8 @@ class _ConfigurationTabState extends ConsumerState<ConfigurationTab> {
       () => _v.saveNotificationSettings({
         'webhookUrl': f['url'],
         'webhookSecret': f['secret'],
+        'ntfyUrl': f['ntfyUrl'],
+        'ntfyToken': f['ntfyToken'],
         'notifyJobFailures': f['jobs'] == 'true',
         'notifySelfBackupFailures': f['backups'] == 'true',
         'timeoutSeconds': timeout,
@@ -2174,12 +2190,19 @@ class _ConfigurationTabState extends ConsumerState<ConfigurationTab> {
               children: [
                 ListTile(
                   leading: const Icon(Icons.notifications_active_outlined),
-                  title: const Text('Webhook Notifications'),
-                  subtitle: Text(
-                    (_notifications['webhookUrl'] ?? '').toString().isEmpty
-                        ? 'Disabled'
-                        : '${_notifications['webhookUrl']}',
-                  ),
+                  title: const Text('Notifications'),
+                  subtitle: Text(() {
+                    final webhook = (_notifications['webhookUrl'] ?? '')
+                        .toString()
+                        .trim();
+                    final ntfy = (_notifications['ntfyUrl'] ?? '')
+                        .toString()
+                        .trim();
+                    if (webhook.isEmpty && ntfy.isEmpty) return 'Disabled';
+                    if (webhook.isNotEmpty && ntfy.isNotEmpty)
+                      return 'Webhook + ntfy configured';
+                    return webhook.isNotEmpty ? webhook : ntfy;
+                  }()),
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
