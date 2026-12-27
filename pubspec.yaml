@@ -37,6 +37,7 @@ dependencies:
   web: ^1.1.1
   window_manager: ^0.6.0
   workmanager: ^0.10.10
+  passkeys: ^2.24.2
 
 dev_dependencies:
   flutter_test:
