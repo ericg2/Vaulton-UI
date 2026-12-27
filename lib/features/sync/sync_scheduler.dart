@@ -22,18 +22,20 @@ class SyncSchedulerHost extends ConsumerStatefulWidget {
 
 class _SyncSchedulerHostState extends ConsumerState<SyncSchedulerHost> {
   SyncAgent? _agent;
+  Timer? _startup;
 
   @override
   void initState() {
     super.initState();
     if (isDesktop) {
       _agent = SyncAgent(reconcile: _runDue)..start();
-      Future<void>.delayed(const Duration(seconds: 3), _runDue);
+      _startup = Timer(const Duration(seconds: 3), _runDue);
     }
   }
 
   @override
   void dispose() {
+    _startup?.cancel();
     _agent?.stop();
     super.dispose();
   }
