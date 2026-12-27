@@ -326,6 +326,73 @@ class _FilesPageState extends ConsumerState<FilesPage> {
     }
   }
 
+  Future<void> _globalSearch() async {
+    final q = await formDialog(context, 'Global Search', [
+      FieldSpec(
+        'q',
+        'Search',
+        hint: 'Search files, folders, data points, snapshots',
+      ),
+    ], ok: 'Search');
+    if (q == null || !mounted) return;
+    final query = (q['q'] ?? '').trim();
+    if (query.length < 2) {
+      toast(context, 'Enter at least 2 characters.', error: true);
+      return;
+    }
+    final results = await guarded(context, () => _v.search(query));
+    if (results == null || !mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Results for "$query"'),
+        content: SizedBox(
+          width: 620,
+          height: 420,
+          child: results.isEmpty
+              ? const Text('No results found.')
+              : ListView.separated(
+                  itemCount: results.length,
+                  separatorBuilder: (_, __) => const Divider(height: 1),
+                  itemBuilder: (_, i) {
+                    final r = results[i];
+                    final kind = '${r['kind'] ?? ''}';
+                    final name = '${r['name'] ?? ''}';
+                    final path = '${r['path'] ?? ''}';
+                    final pointName =
+                        '${r['pointName'] ?? r['repoName'] ?? ''}';
+                    return ListTile(
+                      dense: true,
+                      leading: Icon(
+                        kind == 'folder'
+                            ? Icons.folder_outlined
+                            : kind == 'snapshot'
+                            ? Icons.photo_camera_back_outlined
+                            : kind == 'repo' || kind == 'dataPoint'
+                            ? Icons.storage_outlined
+                            : Icons.insert_drive_file_outlined,
+                      ),
+                      title: Text(name),
+                      subtitle: Text(
+                        [
+                          if (pointName.isNotEmpty) pointName,
+                          if (path.isNotEmpty) path,
+                        ].join(' • '),
+                      ),
+                    );
+                  },
+                ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _restoreFromSnapshot(Node? n) async {
     if (_point == null) return;
     final repos = await guarded(context, () => _v.repos());
@@ -1335,6 +1402,11 @@ class _FilesPageState extends ConsumerState<FilesPage> {
                 tooltip: 'Share Links',
                 icon: const Icon(Icons.link),
                 onPressed: _manageShares,
+              ),
+              IconButton(
+                tooltip: 'Global Search',
+                icon: const Icon(Icons.travel_explore),
+                onPressed: _globalSearch,
               ),
               IconButton(
                 tooltip: 'Search',

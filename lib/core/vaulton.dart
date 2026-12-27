@@ -1031,6 +1031,12 @@ class Vaulton {
   Future<Json> requestPowerAction(String action) async =>
       toJson(await _req('POST', '/power/${_e(action.toLowerCase())}'));
 
+  // --- search -------------------------------------------------------------
+  Future<List<Json>> search(String q, {int limit = 50}) async =>
+      (await _req('GET', '/search', q: {'q': q, 'limit': '$limit'}) as List)
+          .map(toJson)
+          .toList();
+
   // --- public share links --------------------------------------------------
   Future<Json> createShare({
     required String pointId,
