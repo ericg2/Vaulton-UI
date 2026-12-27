@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:passkeys/authenticator.dart';
+import 'package:passkeys/types.dart';
 
 import '../../core/api_client.dart';
 import '../../core/vaulton.dart';
@@ -16,6 +18,7 @@ class PasskeysCard extends StatefulWidget {
 class _PasskeysCardState extends State<PasskeysCard> {
   List<Map<String, dynamic>> _passkeys = const [];
   bool _loading = true;
+  bool _busy = false;
   String? _error;
 
   @override
@@ -49,6 +52,54 @@ class _PasskeysCardState extends State<PasskeysCard> {
         backgroundColor: error ? Theme.of(context).colorScheme.error : null,
       ),
     );
+  }
+
+  Future<void> _register() async {
+    final controller = TextEditingController(text: 'Passkey');
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Add Passkey'),
+        content: TextField(
+          controller: controller,
+          decoration: const InputDecoration(labelText: 'Passkey name'),
+          autofocus: true,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
+            child: const Text('Continue'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (name == null || name.isEmpty) return;
+
+    setState(() => _busy = true);
+    try {
+      final options = await widget.v.passkeyRegisterOptions();
+      final challengeId = '${options['challengeId']}';
+      final request = RegisterRequestType.fromJson(options);
+      final response = await PasskeyAuthenticator().register(request);
+      await widget.v.passkeyRegisterVerify(
+        challengeId: challengeId,
+        clientDataJson: response.clientDataJSON,
+        attestationObject: response.attestationObject,
+        name: name,
+        transports: response.transports.whereType<String>().toList(),
+      );
+      await _load();
+      if (mounted) _showMessage('Passkey added.');
+    } catch (e) {
+      if (mounted) _showMessage(ApiException.from(e).message, error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _rename(Map<String, dynamic> passkey) async {
@@ -137,9 +188,14 @@ class _PasskeysCardState extends State<PasskeysCard> {
                 ),
                 const Spacer(),
                 IconButton(
+                  tooltip: 'Add passkey',
+                  icon: const Icon(Icons.add),
+                  onPressed: _busy ? null : _register,
+                ),
+                IconButton(
                   tooltip: 'Refresh passkeys',
                   icon: const Icon(Icons.refresh),
-                  onPressed: _load,
+                  onPressed: _busy ? null : _load,
                 ),
               ],
             ),
