@@ -90,8 +90,5 @@ jobs:
       - name: Resolve dependencies
         run: flutter pub get
 
-      - name: Analyze Dart and Flutter code
-        run: flutter analyze --no-fatal-infos
-
-      - name: Run Flutter tests
-        run: flutter test --concurrency=4 --timeout 1m
+      - name: Analyze and run Flutter tests
+        run: bash scripts/test-flutter.sh
