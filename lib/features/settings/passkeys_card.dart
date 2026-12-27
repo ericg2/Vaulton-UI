@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../core/api_client.dart';
 import '../../core/vaulton.dart';
-import '../../shared/ui/ui.dart';
+import '../../core/widgets.dart';
 
 /// Displays and manages WebAuthn passkeys registered to the signed-in account.
 class PasskeysCard extends StatefulWidget {
@@ -70,7 +71,7 @@ class _PasskeysCardState extends State<PasskeysCard> {
   Future<void> _delete(Json passkey) async {
     final id = '${passkey['id']}';
     final name = '${passkey['name'] ?? 'Passkey'}';
-    final ok = await confirmDialog(
+    final ok = await confirm(
       context,
       'Remove Passkey',
       'Remove "$name" from your account? You will no longer be able to sign in with it.',

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'passkeys_card.dart';
 import 'update_service.dart';
 import '../../core/api_client.dart';
 import '../../core/models.dart';
@@ -393,6 +394,22 @@ class SettingsPage extends ConsumerWidget {
                 onTap: () => showDialog<void>(
                   context: context,
                   builder: (_) => _TwoFactorDialog(v: v),
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.passkey_outlined),
+                title: const Text('Passkeys'),
+                subtitle: const Text(
+                  'Manage WebAuthn passkeys registered on this account.',
+                ),
+                onTap: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => Dialog(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 520),
+                      child: PasskeysCard(v: v),
+                    ),
+                  ),
                 ),
               ),
               ListTile(
