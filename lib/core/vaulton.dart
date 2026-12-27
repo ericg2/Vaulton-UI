@@ -1030,4 +1030,28 @@ class Vaulton {
       toJson(await _req('GET', '/power/agent/status'));
   Future<Json> requestPowerAction(String action) async =>
       toJson(await _req('POST', '/power/${_e(action.toLowerCase())}'));
+
+  // --- public share links --------------------------------------------------
+  Future<Json> createShare({
+    required String pointId,
+    required String path,
+    String? label,
+    String? password,
+    int? expiresInHours,
+  }) async => await _req(
+    'POST',
+    '/shares',
+    body: {
+      'pointId': pointId,
+      'path': path,
+      'label': label,
+      'password': password,
+      'expiresInHours': expiresInHours,
+    },
+  );
+
+  Future<List<Json>> listShares() async => _list(await _req('GET', '/shares'));
+
+  Future<void> revokeShare(String id) async =>
+      _req('DELETE', '/shares/${_e(id)}');
 }
