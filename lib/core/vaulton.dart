@@ -158,6 +158,66 @@ class Vaulton {
     body: {'password': password, 'code': code},
   );
 
+  // -------------------------------------------------------------- passkeys
+  Future<List<Json>> listPasskeys() async =>
+      (await _req('GET', '/auth/passkeys') as List).map(toJson).toList();
+  Future<Json> passkeyRegisterOptions() async =>
+      toJson(await _req('POST', '/auth/passkeys/register/options'));
+  Future<Json> passkeyRegisterVerify({
+    required String challengeId,
+    required String clientDataJson,
+    required String attestationObject,
+    String? name,
+    List<String>? transports,
+  }) async => toJson(
+    await _req(
+      'POST',
+      '/auth/passkeys/register/verify',
+      body: {
+        'challengeId': challengeId,
+        'clientDataJson': clientDataJson,
+        'attestationObject': attestationObject,
+        if (name != null) 'name': name,
+        if (transports != null) 'transports': transports,
+      },
+    ),
+  );
+  Future<Json> renamePasskey(String id, String name) async => toJson(
+    await _req(
+      'PATCH',
+      '/auth/passkeys/${Uri.encodeComponent(id)}',
+      body: {'name': name},
+    ),
+  );
+  Future<void> deletePasskey(String id) =>
+      _req('DELETE', '/auth/passkeys/${Uri.encodeComponent(id)}');
+  Future<Json> passkeyLoginOptions({String? userName}) async => toJson(
+    await _req(
+      'POST',
+      '/auth/passkeys/login/options',
+      body: {if (userName != null && userName.isNotEmpty) 'userName': userName},
+    ),
+  );
+  Future<Json> passkeyLoginVerify({
+    required String challengeId,
+    required String credentialId,
+    required String clientDataJson,
+    required String authenticatorData,
+    required String signature,
+  }) async => toJson(
+    await _req(
+      'POST',
+      '/auth/passkeys/login/verify',
+      body: {
+        'challengeId': challengeId,
+        'credentialId': credentialId,
+        'clientDataJson': clientDataJson,
+        'authenticatorData': authenticatorData,
+        'signature': signature,
+      },
+    ),
+  );
+
   // ------------------------------------------------------------ api tokens
   Future<List<Json>> apiTokens() async =>
       (await _req('GET', '/auth/tokens') as List).map(toJson).toList();
