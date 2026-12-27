@@ -326,6 +326,77 @@ class _FilesPageState extends ConsumerState<FilesPage> {
     }
   }
 
+  Future<void> _manageShares() async {
+    final shares = await guarded(context, () => _v.listShares());
+    if (shares == null || !mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          var items = List<Json>.from(shares);
+          return AlertDialog(
+            title: const Text('Share Links'),
+            content: SizedBox(
+              width: 560,
+              child: items.isEmpty
+                  ? const Text('No active share links.')
+                  : SizedBox(
+                      height: 360,
+                      child: ListView.separated(
+                        itemCount: items.length,
+                        separatorBuilder: (_, __) => const Divider(height: 1),
+                        itemBuilder: (_, i) {
+                          final s = items[i];
+                          final path = '${s['path'] ?? '/'}';
+                          final expires = s['expiresAt']?.toString();
+                          final hasPassword = s['hasPassword'] == true;
+                          return ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(
+                              path,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            subtitle: Text(
+                              [
+                                if (hasPassword) 'password',
+                                if (expires != null) 'expires $expires',
+                                'uses ${s['accessCount'] ?? 0}',
+                              ].join(' • '),
+                            ),
+                            trailing: IconButton(
+                              tooltip: 'Revoke',
+                              icon: const Icon(Icons.delete_outline),
+                              onPressed: () async {
+                                final ok = await confirm(
+                                  ctx,
+                                  'Revoke this share link?',
+                                  destructive: true,
+                                  action: 'Revoke',
+                                );
+                                if (!ok) return;
+                                await _v.revokeShare('${s['id']}');
+                                setD(() => items.removeAt(i));
+                                toast(context, 'Share link revoked.');
+                              },
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Close'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _shareNode(Node n) async {
     if (n.isDir) {
       toast(
@@ -1156,6 +1227,11 @@ class _FilesPageState extends ConsumerState<FilesPage> {
                     : () => setState(
                         () => _sel.addAll(_loaded.map((n) => n.name)),
                       ),
+              ),
+              IconButton(
+                tooltip: 'Share Links',
+                icon: const Icon(Icons.link),
+                onPressed: _manageShares,
               ),
               IconButton(
                 tooltip: 'Search',
