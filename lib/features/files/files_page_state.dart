@@ -326,6 +326,58 @@ class _FilesPageState extends ConsumerState<FilesPage> {
     }
   }
 
+  Future<void> _shareNode(Node n) async {
+    if (n.isDir) {
+      toast(
+        context,
+        'Folder sharing is not supported yet. Share a file instead.',
+        error: true,
+      );
+      return;
+    }
+    final res = await guarded(
+      context,
+      () => _v.createShare(pointId: _point!.id, path: joinPath(_path, n.name)),
+    );
+    if (res == null || !mounted) return;
+    final secret = '${res['secret'] ?? ''}';
+    final link = '${_v.api.baseUrl}/shares/public/$secret/content';
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Share Link Created'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'This secret link is shown once. Anyone with it can download the file until it expires or is revoked.',
+              ),
+              const SizedBox(height: 12),
+              SelectableText(link),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Close'),
+          ),
+          FilledButton.icon(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: link));
+              if (ctx.mounted) toast(ctx, 'Share link copied.');
+            },
+            icon: const Icon(Icons.copy),
+            label: const Text('Copy Link'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _download(List<Node> nodes) async {
     final pt = _point!;
     try {
@@ -810,6 +862,15 @@ class _FilesPageState extends ConsumerState<FilesPage> {
               onPressed: () => Navigator.pop(ctx),
               child: const Text('Close'),
             ),
+            if (!n.isDir)
+              TextButton.icon(
+                icon: const Icon(Icons.link),
+                label: const Text('Share'),
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  _shareNode(n);
+                },
+              ),
             FilledButton.icon(
               icon: const Icon(Icons.download),
               label: const Text('Download'),
@@ -1021,6 +1082,14 @@ class _FilesPageState extends ConsumerState<FilesPage> {
             ),
             title: Text('${_sel.length} Selected'),
             actions: [
+              if (_sel.length == 1 &&
+                  _selected.isNotEmpty &&
+                  !_selected.first.isDir)
+                IconButton(
+                  tooltip: 'Share Link',
+                  icon: const Icon(Icons.link),
+                  onPressed: () => _shareNode(_selected.first),
+                ),
               IconButton(
                 tooltip: 'Download',
                 icon: const Icon(Icons.download),
