@@ -326,6 +326,101 @@ class _FilesPageState extends ConsumerState<FilesPage> {
     }
   }
 
+  Future<void> _restoreFromSnapshot(Node? n) async {
+    if (_point == null) return;
+    final repos = await guarded(context, () => _v.repos());
+    if (repos == null || !mounted) return;
+    if (repos.items.isEmpty) {
+      toast(context, 'No repository is available for restore.', error: true);
+      return;
+    }
+    RepoPoint? repo = repos.items.length == 1 ? repos.items.first : null;
+    if (repo == null) {
+      repo = await showDialog<RepoPoint>(
+        context: context,
+        builder: (ctx) => SimpleDialog(
+          title: const Text('Choose Repository'),
+          children: repos.items
+              .map(
+                (r) => SimpleDialogOption(
+                  onPressed: () => Navigator.pop(ctx, r),
+                  child: Text(r.name),
+                ),
+              )
+              .toList(),
+        ),
+      );
+    }
+    if (repo == null || !mounted) return;
+    final snaps = await guarded(
+      context,
+      () => _v.snapshots(repo!.id, limit: 20),
+    );
+    if (snaps == null || !mounted) return;
+    if (snaps.items.isEmpty) {
+      toast(context, 'No snapshots found in ${repo.name}.', error: true);
+      return;
+    }
+    final snap = await showDialog<Snapshot>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Choose Snapshot'),
+        children: snaps.items
+            .map(
+              (s) => SimpleDialogOption(
+                onPressed: () => Navigator.pop(ctx, s),
+                child: Text(
+                  '${s.shortId}  ${s.time}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            )
+            .toList(),
+      ),
+    );
+    if (snap == null || !mounted) return;
+    final targetPath = n == null ? _path : joinPath(_path, n.name);
+    final f = await formDialog(context, 'Restore from snapshot', [
+      FieldSpec(
+        'snapPath',
+        'Snapshot path',
+        initial: '/',
+        hint: 'Path inside snapshot to restore',
+      ),
+      FieldSpec(
+        'outPath',
+        'Destination path',
+        initial: targetPath,
+        hint: 'Path in this data point',
+      ),
+    ], ok: 'Restore');
+    if (f == null || !mounted) return;
+    final job = await guarded(
+      context,
+      () => _v.restore(repo!.id, {
+        'dataId': _point!.id,
+        'snapshotId': snap.id,
+        'snapshotPath': (f['snapPath'] ?? '/').trim().isEmpty
+            ? '/'
+            : (f['snapPath'] ?? '/').trim(),
+        'outputPath': (f['outPath'] ?? '/').trim().isEmpty
+            ? '/'
+            : (f['outPath'] ?? '/').trim(),
+        'delete': false,
+        'dryRun': false,
+      }),
+    );
+    if (job == null || !mounted) return;
+    toast(context, 'Restore queued.');
+    if (mounted) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => JobDetailPage(jobId: job.id)),
+      );
+    }
+  }
+
   Future<void> _manageShares() async {
     final shares = await guarded(context, () => _v.listShares());
     if (shares == null || !mounted) return;
@@ -1186,6 +1281,10 @@ class _FilesPageState extends ConsumerState<FilesPage> {
                     _moveCopy(_selected, false);
                   } else if (v == 'copy') {
                     _moveCopy(_selected, true);
+                  } else if (v == 'restore') {
+                    _restoreFromSnapshot(
+                      _selected.length == 1 ? _selected.first : null,
+                    );
                   }
                 },
                 itemBuilder: (c) => [
@@ -1199,6 +1298,10 @@ class _FilesPageState extends ConsumerState<FilesPage> {
                   ),
                   const PopupMenuItem(value: 'move', child: Text('Move To…')),
                   const PopupMenuItem(value: 'copy', child: Text('Copy To…')),
+                  const PopupMenuItem(
+                    value: 'restore',
+                    child: Text('Restore From Backup…'),
+                  ),
                 ],
               ),
             ],
