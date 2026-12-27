@@ -11,7 +11,8 @@ class _FilesPageState extends ConsumerState<FilesPage> {
   List<Node> _loaded = [];
   final _listKey = GlobalKey<CursorListState<Node>>();
   final _searchCtl = TextEditingController();
-  Timer? _autoTimer;
+  StreamSubscription<UiInvalidation>? _events;
+  Timer? _reloadDebounce;
   int _doneUploads = -1;
   DateTime _panelSince = DateTime.now();
   bool _initialPointResolved = false;
@@ -62,23 +63,32 @@ class _FilesPageState extends ConsumerState<FilesPage> {
     super.initState();
     _reloadSyncProfiles();
     _initPoints();
-    // Quietly re-sync the listing and usage in the background. This never clears
-    // the list or shows a spinner, so there is no flicker while you browse.
-    _autoTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+    // Refresh quiet background changes when the server pushes a storage event,
+    // coalescing bursts (for example multi-chunk uploads) into one silent reload.
+    _events = ref.read(eventStreamProvider).events.listen((event) {
       if (!mounted || !TickerMode.valuesOf(context).enabled) return;
-      if (_point == null) {
-        unawaited(_initPoints());
-      } else if (_point!.isEncrypted && !_point!.isUnlocked) {
-        unawaited(_refreshUsage());
-      } else {
-        _silent();
-      }
+      if (event.type != 'connected' &&
+          !event.hasScope('storage') &&
+          !event.hasScope('jobs'))
+        return;
+      _reloadDebounce?.cancel();
+      _reloadDebounce = Timer(const Duration(milliseconds: 500), () {
+        if (!mounted || !TickerMode.valuesOf(context).enabled) return;
+        if (_point == null) {
+          unawaited(_initPoints());
+        } else if (_point!.isEncrypted && !_point!.isUnlocked) {
+          unawaited(_refreshUsage());
+        } else {
+          _silent();
+        }
+      });
     });
   }
 
   @override
   void dispose() {
-    _autoTimer?.cancel();
+    _events?.cancel();
+    _reloadDebounce?.cancel();
     _searchCtl.dispose();
     super.dispose();
   }
@@ -903,6 +913,7 @@ class _FilesPageState extends ConsumerState<FilesPage> {
   // ------------------------------------------------------------------ build
   @override
   Widget build(BuildContext context) {
+    ref.watch(eventStreamProvider);
     ref.listen(pointListEpochProvider, (_, _) {
       if (_point == null) {
         unawaited(_initPoints());

@@ -11,6 +11,7 @@ import '../../core/api_client.dart';
 import '../../core/data_folder_encryption.dart';
 import '../../core/models.dart';
 import '../../core/providers.dart';
+import '../../core/event_stream.dart';
 import '../../core/util.dart';
 import '../../core/vaulton.dart';
 import '../../core/widgets.dart';

@@ -1,8 +1,11 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../core/api_client.dart';
 import '../../core/providers.dart';
+import '../../core/event_stream.dart';
 import '../../core/scopes.dart';
 import '../../core/util.dart';
 import '../../core/widgets.dart';
@@ -25,17 +28,20 @@ class DashboardPage extends ConsumerStatefulWidget {
 
 class _DashboardPageState extends ConsumerState<DashboardPage> {
   final _healthKey = GlobalKey();
-  Timer? _poll;
+  StreamSubscription<UiInvalidation>? _events;
   Timer? _debounce;
   bool _visible = true;
 
-  bool get _canPower => ref.read(userProvider)?.has(Scopes.serverPower) ?? false;
+  bool get _canPower =>
+      ref.read(userProvider)?.has(Scopes.serverPower) ?? false;
 
   @override
   void initState() {
     super.initState();
-    _poll = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (mounted && _visible) _reload();
+    _events = ref.read(eventStreamProvider).events.listen((event) {
+      if (!mounted || !_visible) return;
+      if (event.type == 'connected' || event.hasScope('dashboard'))
+        _scheduleReload();
     });
   }
 
@@ -53,7 +59,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
 
   @override
   void dispose() {
-    _poll?.cancel();
+    _events?.cancel();
     _debounce?.cancel();
     super.dispose();
   }
@@ -103,7 +109,11 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
     if (!confirmed || !mounted) return;
     try {
       await ref.read(vaultonProvider).requestPowerAction(action);
-      if (mounted) toast(context, '$label request accepted. Check Administration → Configuration for the result.');
+      if (mounted)
+        toast(
+          context,
+          '$label request accepted. Check Administration → Configuration for the result.',
+        );
     } catch (e) {
       if (mounted) toast(context, ApiException.from(e).message, error: true);
     }
@@ -125,13 +135,21 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(eventStreamProvider);
     ref.listen(epochProvider, (_, _) => _scheduleReload());
     final canPower = _canPower;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Dashboard'), actions: [
-        IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh), onPressed: _reload),
-      ]),
+      appBar: AppBar(
+        title: const Text('Dashboard'),
+        actions: [
+          IconButton(
+            tooltip: 'Refresh',
+            icon: const Icon(Icons.refresh),
+            onPressed: _reload,
+          ),
+        ],
+      ),
       body: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
@@ -141,30 +159,45 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
             child: SingleChildScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(0, 4, 0, 24),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                if (MediaQuery.sizeOf(context).width < 800)
-                  const Card(margin: EdgeInsets.fromLTRB(16, 4, 16, 4), child: ServerBadge(inline: true)),
-                // Each section is its own repaint boundary: scrolling never
-                // repaints the cards above or below it.
-                const RepaintBoundary(child: DashboardGreeting()),
-                const SizedBox(height: 12),
-                RepaintBoundary(
-                  child: DashboardStats(
-                    onNavigate: (l) => widget.onNavigate?.call(l),
-                    onShowHealth: _showHealth,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (MediaQuery.sizeOf(context).width < 800)
+                    const Card(
+                      margin: EdgeInsets.fromLTRB(16, 4, 16, 4),
+                      child: ServerBadge(inline: true),
+                    ),
+                  // Each section is its own repaint boundary: scrolling never
+                  // repaints the cards above or below it.
+                  const RepaintBoundary(child: DashboardGreeting()),
+                  const SizedBox(height: 12),
+                  RepaintBoundary(
+                    child: DashboardStats(
+                      onNavigate: (l) => widget.onNavigate?.call(l),
+                      onShowHealth: _showHealth,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 4),
-                RepaintBoundary(child: DashboardSetup(onNavigate: _navigate)),
-                if (canPower)
-                  RepaintBoundary(child: _DashboardPower(onAction: _requestPowerAction)),
-                RepaintBoundary(child: DashboardQuickActions(onNavigate: _navigate)),
-                const RepaintBoundary(child: DashboardUsage()),
-                RepaintBoundary(
-                  child: KeyedSubtree(key: _healthKey, child: const DashboardHealth()),
-                ),
-                RepaintBoundary(child: DashboardActivity(onNavigate: _navigate)),
-              ]),
+                  const SizedBox(height: 4),
+                  RepaintBoundary(child: DashboardSetup(onNavigate: _navigate)),
+                  if (canPower)
+                    RepaintBoundary(
+                      child: _DashboardPower(onAction: _requestPowerAction),
+                    ),
+                  RepaintBoundary(
+                    child: DashboardQuickActions(onNavigate: _navigate),
+                  ),
+                  const RepaintBoundary(child: DashboardUsage()),
+                  RepaintBoundary(
+                    child: KeyedSubtree(
+                      key: _healthKey,
+                      child: const DashboardHealth(),
+                    ),
+                  ),
+                  RepaintBoundary(
+                    child: DashboardActivity(onNavigate: _navigate),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -182,27 +215,34 @@ class _DashboardPower extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Section('Server Power', children: [
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Wrap(spacing: 8, runSpacing: 8, children: [
-          OutlinedButton.icon(
-            onPressed: () => onAction('sleep', 'Sleep'),
-            icon: const Icon(Icons.bedtime_outlined),
-            label: const Text('Sleep'),
+    return Section(
+      'Server Power',
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: () => onAction('sleep', 'Sleep'),
+                icon: const Icon(Icons.bedtime_outlined),
+                label: const Text('Sleep'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => onAction('hibernate', 'Hibernate'),
+                icon: const Icon(Icons.nights_stay_outlined),
+                label: const Text('Hibernate'),
+              ),
+              FilledButton.tonalIcon(
+                onPressed: () => onAction('shutdown', 'Shut Down'),
+                icon: const Icon(Icons.power_settings_new_rounded),
+                label: const Text('Shut Down'),
+              ),
+            ],
           ),
-          OutlinedButton.icon(
-            onPressed: () => onAction('hibernate', 'Hibernate'),
-            icon: const Icon(Icons.nights_stay_outlined),
-            label: const Text('Hibernate'),
-          ),
-          FilledButton.tonalIcon(
-            onPressed: () => onAction('shutdown', 'Shut Down'),
-            icon: const Icon(Icons.power_settings_new_rounded),
-            label: const Text('Shut Down'),
-          ),
-        ]),
-      ),
-    ]);
+        ),
+      ],
+    );
   }
 }
