@@ -177,8 +177,8 @@ class Vaulton {
         'challengeId': challengeId,
         'clientDataJson': clientDataJson,
         'attestationObject': attestationObject,
-        if (name != null) 'name': name,
-        if (transports != null) 'transports': transports,
+        'name': ?name,
+        'transports': ?transports,
       },
     ),
   );

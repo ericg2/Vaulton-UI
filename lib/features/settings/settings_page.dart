@@ -397,7 +397,7 @@ class SettingsPage extends ConsumerWidget {
                 ),
               ),
               ListTile(
-                leading: const Icon(Icons.passkey_outlined),
+                leading: const Icon(Icons.fingerprint),
                 title: const Text('Passkeys'),
                 subtitle: const Text(
                   'Manage WebAuthn passkeys registered on this account.',

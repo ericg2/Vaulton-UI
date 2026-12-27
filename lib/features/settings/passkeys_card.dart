@@ -2,20 +2,19 @@ import 'package:flutter/material.dart';
 
 import '../../core/api_client.dart';
 import '../../core/vaulton.dart';
-import '../../core/widgets.dart';
 
 /// Displays and manages WebAuthn passkeys registered to the signed-in account.
 class PasskeysCard extends StatefulWidget {
   const PasskeysCard({super.key, required this.v});
 
-  final VaultonApi v;
+  final Vaulton v;
 
   @override
   State<PasskeysCard> createState() => _PasskeysCardState();
 }
 
 class _PasskeysCardState extends State<PasskeysCard> {
-  List<Json> _passkeys = const [];
+  List<Map<String, dynamic>> _passkeys = const [];
   bool _loading = true;
   String? _error;
 
@@ -43,48 +42,79 @@ class _PasskeysCardState extends State<PasskeysCard> {
     }
   }
 
-  Future<void> _rename(Json passkey) async {
-    final id = '${passkey['id']}';
-    final f = await formDialog(
-      context,
-      'Rename Passkey',
-      [
-        FieldSpec(
-          'name',
-          'Name',
-          initial: '${passkey['name'] ?? 'Passkey'}',
-          required: true,
-        ),
-      ],
-      ok: 'Save',
+  void _showMessage(String message, {bool error = false}) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: error ? Theme.of(context).colorScheme.error : null,
+      ),
     );
-    if (f == null) return;
+  }
+
+  Future<void> _rename(Map<String, dynamic> passkey) async {
+    final id = '${passkey['id']}';
+    final controller = TextEditingController(text: '${passkey['name'] ?? 'Passkey'}');
+    final newName = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Rename Passkey'),
+        content: TextField(
+          controller: controller,
+          decoration: const InputDecoration(labelText: 'Name'),
+          autofocus: true,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (newName == null || newName.isEmpty) return;
     try {
-      await widget.v.renamePasskey(id, f['name']!.trim());
+      await widget.v.renamePasskey(id, newName);
       await _load();
-      if (mounted) toast(context, 'Passkey renamed.');
+      if (mounted) _showMessage('Passkey renamed.');
     } catch (e) {
-      if (mounted) toast(context, ApiException.from(e).message, error: true);
+      if (mounted) _showMessage(ApiException.from(e).message, error: true);
     }
   }
 
-  Future<void> _delete(Json passkey) async {
+  Future<void> _delete(Map<String, dynamic> passkey) async {
     final id = '${passkey['id']}';
     final name = '${passkey['name'] ?? 'Passkey'}';
-    final ok = await confirm(
-      context,
-      'Remove Passkey',
-      'Remove "$name" from your account? You will no longer be able to sign in with it.',
-      ok: 'Remove',
-      danger: true,
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Remove Passkey'),
+        content: Text(
+          'Remove "$name" from your account? You will no longer be able to sign in with it.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
     );
-    if (!ok) return;
+    if (ok != true) return;
     try {
       await widget.v.deletePasskey(id);
       await _load();
-      if (mounted) toast(context, 'Passkey removed.');
+      if (mounted) _showMessage('Passkey removed.');
     } catch (e) {
-      if (mounted) toast(context, ApiException.from(e).message, error: true);
+      if (mounted) _showMessage(ApiException.from(e).message, error: true);
     }
   }
 
@@ -94,11 +124,12 @@ class _PasskeysCardState extends State<PasskeysCard> {
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                const Icon(Icons.passkey_outlined),
+                const Icon(Icons.fingerprint),
                 const SizedBox(width: 8),
                 Text(
                   'Passkeys',
@@ -121,7 +152,10 @@ class _PasskeysCardState extends State<PasskeysCard> {
             if (_loading)
               const LinearProgressIndicator()
             else if (_error != null)
-              Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error))
+              Text(
+                _error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              )
             else if (_passkeys.isEmpty)
               const Text('No passkeys registered.')
             else
