@@ -288,6 +288,14 @@ class Vaulton {
       Root.fromJson(toJson(await _req('GET', '/roots/$id')));
   Future<Root> createRoot(Json body) async =>
       Root.fromJson(toJson(await _req('POST', '/roots', body: body)));
+
+  /// Personal local storage policy visible to the signed-in user (no server paths).
+  Future<Json> personalRootOptions() async =>
+      toJson(await _req('GET', '/roots/personal/options'));
+
+  /// Creates a private local location under the administrator's personal storage policy.
+  Future<Root> createPersonalRoot(Json body) async =>
+      Root.fromJson(toJson(await _req('POST', '/roots/personal', body: body)));
   Future<Json> beginCloudOAuth(String provider, Json body) async => toJson(
     await _req('POST', '/roots/oauth/${_e(provider)}/authorize', body: body),
   );
@@ -997,6 +1005,11 @@ class Vaulton {
       toJson(await _req('GET', '/admin/settings/cloud-registration'));
   Future<Json> saveCloudRegistrationSettings(Json body) async => toJson(
     await _req('PUT', '/admin/settings/cloud-registration', body: body),
+  );
+  Future<Json> personalLocalStorageSettings() async =>
+      toJson(await _req('GET', '/admin/settings/personal-local-storage'));
+  Future<Json> savePersonalLocalStorageSettings(Json body) async => toJson(
+    await _req('PUT', '/admin/settings/personal-local-storage', body: body),
   );
   Future<Json> qosSettings() async =>
       toJson(await _req('GET', '/admin/settings/qos'));

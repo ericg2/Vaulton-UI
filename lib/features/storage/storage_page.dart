@@ -124,11 +124,26 @@ class _RootsTabState extends ConsumerState<RootsTab> {
   /// whole storage hierarchy without sending the user to separate tab pages.
   Map<String, List<Point>> _dataByRoot = const {};
   Map<String, List<Point>> _repoByRoot = const {};
+  Json? _personalOptions;
+
+  bool get _personalEnabled => toBool(_personalOptions?['enabled']);
 
   @override
   void initState() {
     super.initState();
     _loadPoints();
+    _loadPersonalOptions();
+  }
+
+  Future<void> _loadPersonalOptions() async {
+    try {
+      final options = await _v.personalRootOptions();
+      if (!mounted) return;
+      setState(() => _personalOptions = options);
+    } catch (_) {
+      // Older servers do not expose personal locations; keep cloud and admin flows working.
+      if (mounted) setState(() => _personalOptions = null);
+    }
   }
 
   Future<void> _loadPoints() async {
@@ -489,6 +504,282 @@ class _RootsTabState extends ConsumerState<RootsTab> {
       }
     }
     return src;
+  }
+
+  static int _personalCapacityCap(Json options, {int currentBytes = 0}) {
+    final maxAllowed = toInt(options['maxAllowedBytes']);
+    final defaultMax = toInt(options['defaultMaxBytes']);
+    var cap = maxAllowed > 0
+        ? maxAllowed
+        : (defaultMax > 0
+              ? (currentBytes > defaultMax ? currentBytes : defaultMax)
+              : (currentBytes > 0 ? currentBytes : 10 * 1024 * 1024 * 1024));
+    final remainingRaw = options['remainingBytes'];
+    if (remainingRaw != null) {
+      final available = toInt(remainingRaw) + currentBytes;
+      if (available <= 0) return 0;
+      if (available < cap) cap = available;
+    }
+    return cap;
+  }
+
+  Future<Map<String, dynamic>?> _personalLocationDialog({
+    required Json options,
+    Root? root,
+  }) async {
+    const minBytes = 4096;
+    final cap = _personalCapacityCap(
+      options,
+      currentBytes: root?.maxBytes ?? 0,
+    );
+    if (cap < minBytes) {
+      toast(
+        context,
+        'No personal storage capacity remains under the current policy.',
+        error: true,
+      );
+      return null;
+    }
+    final allowData = toBool(options['allowDataPoints']);
+    final allowRepo = toBool(options['allowRepoPoints']);
+    final defaultMax = toInt(options['defaultMaxBytes']);
+    var bytes = root != null
+        ? root.maxBytes.clamp(minBytes, cap)
+        : (defaultMax > 0 ? defaultMax.clamp(minBytes, cap) : cap);
+    var data = root != null ? root.isDataAllowed : allowData;
+    var repo = root != null ? root.isRepoAllowed : (!allowData && allowRepo);
+    if (!allowData) data = false;
+    if (!allowRepo) repo = false;
+    if (!data && !repo) {
+      if (allowData) {
+        data = true;
+      } else if (allowRepo) {
+        repo = true;
+      }
+    }
+    final name = TextEditingController(text: root?.name ?? '');
+    final result = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      constraints: const BoxConstraints(maxWidth: 640),
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final cs = Theme.of(ctx).colorScheme;
+          final tt = Theme.of(ctx).textTheme;
+          final valid =
+              name.text.trim().isNotEmpty &&
+              bytes >= minBytes &&
+              (data || repo);
+          return Padding(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              4,
+              20,
+              MediaQuery.viewInsetsOf(ctx).bottom + 20,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      CircleAvatar(
+                        radius: 25,
+                        backgroundColor: cs.primaryContainer,
+                        child: Icon(
+                          Icons.lock_outline,
+                          color: cs.onPrimaryContainer,
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              root == null
+                                  ? 'Create Personal Location'
+                                  : 'Edit Personal Location',
+                              style: tt.headlineSmall,
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Private to you. Only you can use this location, and it cannot be shared. Vaulton chooses the server folder.',
+                              style: tt.bodyMedium?.copyWith(
+                                color: cs.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 20),
+                  Text('Location Name', style: tt.titleSmall),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: name,
+                    textCapitalization: TextCapitalization.words,
+                    onChanged: (_) => setSheetState(() {}),
+                    decoration: const InputDecoration(
+                      border: OutlineInputBorder(),
+                      hintText: 'e.g. My Private Storage',
+                      prefixIcon: Icon(Icons.drive_file_rename_outline),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Row(
+                    children: [
+                      Expanded(child: Text('Capacity', style: tt.titleSmall)),
+                      Text(
+                        fmtBytes(bytes),
+                        style: tt.titleSmall?.copyWith(color: cs.primary),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Up to ${fmtBytes(cap)} available for this location under your allowance.',
+                    style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                  ),
+                  if (cap > minBytes)
+                    Slider(
+                      value: bytes.toDouble().clamp(
+                        minBytes.toDouble(),
+                        cap.toDouble(),
+                      ),
+                      min: minBytes.toDouble(),
+                      max: cap.toDouble(),
+                      divisions: 64,
+                      label: fmtBytes(bytes),
+                      onChanged: (value) =>
+                          setSheetState(() => bytes = value.round()),
+                    ),
+                  const SizedBox(height: 12),
+                  Text('Use This Location For', style: tt.titleSmall),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    secondary: const Icon(Icons.folder_outlined),
+                    title: const Text('Data Folders'),
+                    subtitle: allowData
+                        ? null
+                        : const Text('Not allowed by your administrator'),
+                    value: data,
+                    onChanged: allowData
+                        ? (value) => setSheetState(() => data = value)
+                        : null,
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    secondary: const Icon(Icons.inventory_2_outlined),
+                    title: const Text('Backup Vaults'),
+                    subtitle: allowRepo
+                        ? null
+                        : const Text('Not allowed by your administrator'),
+                    value: repo,
+                    onChanged: allowRepo
+                        ? (value) => setSheetState(() => repo = value)
+                        : null,
+                  ),
+                  const SizedBox(height: 18),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () => Navigator.pop(sheetContext),
+                          child: const Text('Cancel'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: valid
+                              ? () => Navigator.pop(sheetContext, {
+                                  'name': name.text.trim(),
+                                  'bytes': bytes,
+                                  'data': data,
+                                  'repo': repo,
+                                })
+                              : null,
+                          icon: const Icon(Icons.check),
+                          label: Text(
+                            root == null ? 'Create Location' : 'Save Changes',
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    Future<void>.delayed(const Duration(milliseconds: 400), name.dispose);
+    return result;
+  }
+
+  Future<void> _createPersonal() async {
+    final options = await guarded(context, () => _v.personalRootOptions());
+    if (options == null || !mounted) return;
+    if (!toBool(options['enabled'])) {
+      toast(
+        context,
+        'Personal local storage is not enabled by the administrator.',
+        error: true,
+      );
+      return;
+    }
+    if (toInt(options['remainingLocations']) <= 0) {
+      toast(
+        context,
+        'You have reached the personal location limit.',
+        error: true,
+      );
+      return;
+    }
+    final details = await _personalLocationDialog(options: options);
+    if (details == null || !mounted) return;
+    final created = await guarded(
+      context,
+      () => _v.createPersonalRoot({
+        'name': details['name'],
+        'maxBytes': details['bytes'],
+        'isDataAllowed': details['data'],
+        'isRepoAllowed': details['repo'],
+      }),
+    );
+    if (created != null && mounted) {
+      _key.currentState?.refresh();
+      _loadPersonalOptions();
+      toast(context, 'Personal location created.');
+    }
+  }
+
+  Future<void> _editPersonal(Root root) async {
+    final options = await guarded(context, () => _v.personalRootOptions());
+    if (options == null || !mounted) return;
+    final details = await _personalLocationDialog(options: options, root: root);
+    if (details == null || !mounted) return;
+    final response = await guarded(
+      context,
+      () => _v.patchRootRaw(root.id, {
+        'name': details['name'],
+        'maxBytes': details['bytes'],
+        'isDataAllowed': details['data'],
+        'isRepoAllowed': details['repo'],
+      }),
+    );
+    if (!mounted || response == null) return;
+    final warnings = [
+      for (final warning in response['warnings'] ?? const []) '$warning',
+    ];
+    if (warnings.isNotEmpty) toast(context, warnings.join('\n'));
+    _key.currentState?.refresh();
+    _loadPersonalOptions();
   }
 
   Future<void> _create({required bool canManageLocal}) async {
@@ -1095,6 +1386,7 @@ class _RootsTabState extends ConsumerState<RootsTab> {
   }
 
   Future<void> _edit(Root root) async {
+    if (root.isPersonal) return _editPersonal(root);
     final scheme = '${root.source?['scheme'] ?? ''}';
     if (!kSourceSchemas.containsKey(scheme)) {
       return toast(context, 'Unknown connection type.', error: true);
@@ -1211,8 +1503,12 @@ class _RootsTabState extends ConsumerState<RootsTab> {
   Future<void> _delete(Root root) async {
     if (!await confirm(
       context,
-      'Delete Location “${root.name}”?',
-      'Delete all Data Folders and Backup Vaults in this Location first. Once none remain, you can delete the Location. The underlying storage folder and unrelated files will be kept.',
+      root.isPersonal
+          ? 'Delete Personal Location “${root.name}”?'
+          : 'Delete Location “${root.name}”?',
+      root.isPersonal
+          ? 'Delete all Data Folders and Backup Vaults in this personal location first. Once none remain, you can delete the location and its empty server folder.'
+          : 'Delete all Data Folders and Backup Vaults in this Location first. Once none remain, you can delete the Location. The underlying storage folder and unrelated files will be kept.',
       ok: 'Delete',
       danger: true,
     )) {
@@ -1220,6 +1516,7 @@ class _RootsTabState extends ConsumerState<RootsTab> {
     }
     await guarded(context, () => _v.deleteRoot(root.id));
     _key.currentState?.refresh();
+    _loadPersonalOptions();
   }
 
   Widget _groupHeader(
@@ -1340,26 +1637,48 @@ class _RootsTabState extends ConsumerState<RootsTab> {
             icon: const Icon(Icons.refresh),
             onPressed: () {
               _loadPoints();
+              _loadPersonalOptions();
               _key.currentState?.refresh();
             },
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _create(canManageLocal: canManageLocal),
-        icon: const Icon(Icons.add),
-        label: const Text('New Location'),
+      floatingActionButton: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          if (_personalEnabled &&
+              toInt(_personalOptions?['remainingLocations']) > 0)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: FloatingActionButton.extended(
+                heroTag: 'personal-location',
+                onPressed: _createPersonal,
+                icon: const Icon(Icons.lock_outline),
+                label: const Text('Create Personal Location'),
+              ),
+            ),
+          FloatingActionButton.extended(
+            heroTag: 'new-location',
+            onPressed: () => _create(canManageLocal: canManageLocal),
+            icon: const Icon(Icons.add),
+            label: const Text('New Location'),
+          ),
+        ],
       ),
       body: CursorList<Root>(
         key: _key,
         empty: 'No locations yet.',
-        emptyHint: 'Connect your own cloud account or ask an administrator to allocate local storage.',
+        emptyHint: _personalEnabled
+            ? 'Create a private personal location, connect your own cloud account, or ask an administrator to allocate local storage.'
+            : 'Connect your own cloud account or ask an administrator to allocate local storage.',
         emptyIcon: Icons.storage_outlined,
         autoRefresh: const Duration(seconds: 30),
         fetch: (c) => _v.roots(cursor: c),
         isSame: (a, b) =>
             a.id == b.id &&
             a.name == b.name &&
+            a.isPersonal == b.isPersonal &&
             a.allocatedBytes == b.allocatedBytes &&
             a.freeBytes == b.freeBytes,
         itemBuilder: (ctx, r, i) {
@@ -1395,7 +1714,7 @@ class _RootsTabState extends ConsumerState<RootsTab> {
                                 case 'edit':
                                   _edit(r);
                                 case 'share':
-                                  if (r.isLocal) _shares(r);
+                                  if (r.isShareable) _shares(r);
                                 case 'del':
                                   _delete(r);
                               }
@@ -1405,7 +1724,7 @@ class _RootsTabState extends ConsumerState<RootsTab> {
                                 value: 'edit',
                                 child: Text('Edit'),
                               ),
-                              if (r.isLocal)
+                              if (r.isShareable)
                                 const PopupMenuItem(
                                   value: 'share',
                                   child: Text('Share'),
@@ -1425,6 +1744,8 @@ class _RootsTabState extends ConsumerState<RootsTab> {
                         children: [
                           if (scheme.isNotEmpty)
                             chip(ctx, _sourceLabel(scheme)),
+                          if (r.isPersonal)
+                            chip(ctx, 'Personal', icon: Icons.lock_outline),
                           chip(
                             ctx,
                             r.isOwner ? 'Owner' : 'Shared by ${r.userName}',
@@ -3109,7 +3430,7 @@ class _RootSheetState extends State<_RootSheet> {
           })
           .catchError((_) {});
     }
-    if (widget.root.isOwner && widget.root.isLocal) {
+    if (widget.root.isShareable) {
       widget.vaulton
           .shares(widget.root.id)
           .then((v) {
@@ -3177,7 +3498,11 @@ class _RootSheetState extends State<_RootSheet> {
                       overflow: TextOverflow.ellipsis,
                     ),
                     Text(
-                      r.isOwner ? 'Owned by You' : 'Shared by ${r.userName}',
+                      r.isPersonal
+                          ? 'Personal · Owned by You'
+                          : (r.isOwner
+                                ? 'Owned by You'
+                                : 'Shared by ${r.userName}'),
                       style: t.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                     ),
                   ],
@@ -3227,7 +3552,12 @@ class _RootSheetState extends State<_RootSheet> {
           const Divider(height: 28),
           Text('Who Can Use It', style: t.titleSmall),
           const SizedBox(height: 8),
-          if (r.isPrivateCloud)
+          if (r.isPersonal)
+            Text(
+              'This personal location is private. Only you can use it, and it cannot be shared.',
+              style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+            )
+          else if (r.isPrivateCloud)
             Text(
               'This cloud connection is private. Only you can use it, and it cannot be shared.',
               style: t.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
@@ -3272,7 +3602,7 @@ class _RootSheetState extends State<_RootSheet> {
                 ),
               ),
           if (r.isOwner) ...[
-            if (r.isLocal) ...[
+            if (r.isShareable) ...[
               const SizedBox(height: 12),
               SizedBox(
                 width: double.infinity,

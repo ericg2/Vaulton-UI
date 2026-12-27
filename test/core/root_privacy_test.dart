@@ -23,6 +23,45 @@ void main() {
     expect(root.cloudNeedsAttention, isTrue);
   });
 
+  test('personal roots parse the privacy flag and are never shareable', () {
+    Root personal = Root.fromJson({
+      'id': 'personal-id',
+      'name': 'Private',
+      'userName': 'alice',
+      'source': {'scheme': 'fs', 'root': '/server/secret/path'},
+      'maxBytes': 1024,
+      'allocatedBytes': 0,
+      'freeBytes': 1024,
+      'isDataAllowed': true,
+      'isRepoAllowed': false,
+      'isOwner': true,
+      'isPersonal': true,
+    });
+
+    expect(personal.isPersonal, isTrue);
+    expect(personal.isLocal, isTrue);
+    expect(personal.isShareable, isFalse);
+    expect(personal.isPrivateCloud, isFalse);
+  });
+
+  test('admin-provisioned local roots remain shareable', () {
+    Root local = Root.fromJson({
+      'id': 'local-id',
+      'name': 'Local',
+      'userName': 'alice',
+      'source': {'scheme': 'fs', 'root': '/mnt/vaulton-data'},
+      'maxBytes': 1024,
+      'allocatedBytes': 0,
+      'freeBytes': 1024,
+      'isDataAllowed': true,
+      'isRepoAllowed': true,
+      'isOwner': true,
+    });
+
+    expect(local.isPersonal, isFalse);
+    expect(local.isShareable, isTrue);
+  });
+
   test('cloud roots are private and local roots remain shareable', () {
     Root cloud = Root.fromJson({
       'id': 'cloud-id',

@@ -37,6 +37,7 @@ class _ConfigurationTabState extends ConsumerState<ConfigurationTab> {
   Json _notifications = {};
   Json _encryption = {};
   Json _cloudRegistration = {};
+  Json _personalLocalStorage = {};
   Json _qos = {};
 
   Vaulton get _v => ref.read(vaultonProvider);
@@ -52,6 +53,7 @@ class _ConfigurationTabState extends ConsumerState<ConfigurationTab> {
       final notifications = await _v.notificationSettings();
       final encryption = await _v.encryptionSettings();
       final cloudRegistration = await _v.cloudRegistrationSettings();
+      final personalLocalStorage = await _v.personalLocalStorageSettings();
       final qos = await _v.qosSettings();
       if (!mounted) return;
       setState(() {
@@ -74,6 +76,7 @@ class _ConfigurationTabState extends ConsumerState<ConfigurationTab> {
         _notifications = notifications;
         _encryption = encryption;
         _cloudRegistration = cloudRegistration;
+        _personalLocalStorage = personalLocalStorage;
         _qos = qos;
         _loaded = true;
         _loadError = null;
@@ -333,6 +336,273 @@ class _ConfigurationTabState extends ConsumerState<ConfigurationTab> {
     if (response == null || !mounted) return;
     setState(() => _cloudRegistration = response);
     toast(context, 'Cloud connection rules saved.');
+  }
+
+  /// Edits the admin policy for user-created private personal local locations.
+  Future<void> _editPersonalLocalStorage() async {
+    const presets = <String, int>{
+      '1 GiB': 1073741824,
+      '10 GiB': 10737418240,
+      '25 GiB': 26843545600,
+      '50 GiB': 53687091200,
+      '100 GiB': 107374182400,
+      '250 GiB': 268435456000,
+      '500 GiB': 536870912000,
+      '1 TiB': 1099511627776,
+    };
+    String nearestPreset(int bytes) {
+      if (bytes <= 0) return '10 GiB';
+      var best = presets.entries.first;
+      for (final entry in presets.entries) {
+        if ((entry.value - bytes).abs() < (best.value - bytes).abs()) {
+          best = entry;
+        }
+      }
+      return best.key;
+    }
+
+    var enabled = toBool(_personalLocalStorage['enabled']);
+    final basePath = TextEditingController(
+      text: toStr(_personalLocalStorage['basePath']) ?? '',
+    );
+    var defaultTier = nearestPreset(
+      toInt(_personalLocalStorage['defaultMaxBytes']),
+    );
+    final maxBytes = toInt(_personalLocalStorage['maxAllowedBytes']);
+    var maxTier = maxBytes > 0 ? nearestPreset(maxBytes) : 'No limit';
+    final totalBytes = toInt(_personalLocalStorage['userTotalMaxBytes']);
+    var totalTier = totalBytes > 0 ? nearestPreset(totalBytes) : 'No limit';
+    final locations = TextEditingController(
+      text:
+          '${toInt(_personalLocalStorage['maxLocationsPerUser']) > 0 ? toInt(_personalLocalStorage['maxLocationsPerUser']) : 3}',
+    );
+    var allowData = _personalLocalStorage.containsKey('allowDataPoints')
+        ? toBool(_personalLocalStorage['allowDataPoints'])
+        : true;
+    var allowRepo = toBool(_personalLocalStorage['allowRepoPoints']);
+    String? error;
+    void Function(void Function())? updateDialog;
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        insetPadding: const EdgeInsets.all(16),
+        title: const Text('Personal Local Storage'),
+        content: SizedBox(
+          width: 500,
+          child: StatefulBuilder(
+            builder: (ctx, setDialog) {
+              updateDialog = setDialog;
+              return SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Theme.of(ctx).colorScheme.surfaceContainerHigh,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(Icons.info_outline, size: 18),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'When enabled, regular users can create private local locations. Vaulton chooses each folder under the base path; users never see or pick server paths. Personal locations cannot be shared.',
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text(
+                        'Allow Users To Create Personal Locations',
+                      ),
+                      subtitle: const Text(
+                        'Turn this off to stop new personal locations. Existing ones remain visible to their owners.',
+                      ),
+                      value: enabled,
+                      onChanged: (value) => setDialog(() => enabled = value),
+                    ),
+                    TextField(
+                      controller: basePath,
+                      decoration: const InputDecoration(
+                        labelText: 'Server Base Directory',
+                        helperText: 'Existing writable directory on the API server. It must not use symlinks. Never shown to users.',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      initialValue: defaultTier,
+                      decoration: const InputDecoration(
+                        labelText: 'Default Capacity Per Location',
+                        border: OutlineInputBorder(),
+                      ),
+                      items: [
+                        for (final entry in presets.entries)
+                          DropdownMenuItem(
+                            value: entry.key,
+                            child: Text(entry.key),
+                          ),
+                      ],
+                      onChanged: (value) =>
+                          setDialog(() => defaultTier = value ?? defaultTier),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      initialValue: maxTier,
+                      decoration: const InputDecoration(
+                        labelText: 'Maximum Capacity Per Location',
+                        helperText: 'No limit lets users request any space up to the aggregate cap and host free space.',
+                        border: OutlineInputBorder(),
+                      ),
+                      items: [
+                        const DropdownMenuItem(
+                          value: 'No limit',
+                          child: Text('No limit'),
+                        ),
+                        for (final entry in presets.entries)
+                          DropdownMenuItem(
+                            value: entry.key,
+                            child: Text(entry.key),
+                          ),
+                      ],
+                      onChanged: (value) =>
+                          setDialog(() => maxTier = value ?? maxTier),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      initialValue: totalTier,
+                      decoration: const InputDecoration(
+                        labelText: 'Total Capacity Per User',
+                        helperText: 'Aggregate limit across all personal locations owned by one user.',
+                        border: OutlineInputBorder(),
+                      ),
+                      items: [
+                        const DropdownMenuItem(
+                          value: 'No limit',
+                          child: Text('No limit'),
+                        ),
+                        for (final entry in presets.entries)
+                          DropdownMenuItem(
+                            value: entry.key,
+                            child: Text(entry.key),
+                          ),
+                      ],
+                      onChanged: (value) =>
+                          setDialog(() => totalTier = value ?? totalTier),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: locations,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Maximum Locations Per User',
+                        helperText: 'Enter a whole number from 1 to 100.',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Allow Data Folders'),
+                      value: allowData,
+                      onChanged: (value) =>
+                          setDialog(() => allowData = value ?? false),
+                    ),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Allow Backup Vaults'),
+                      value: allowRepo,
+                      onChanged: (value) =>
+                          setDialog(() => allowRepo = value ?? false),
+                    ),
+                    if (error != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: Text(
+                          error!,
+                          style: TextStyle(
+                            color: Theme.of(ctx).colorScheme.error,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final path = basePath.text.trim();
+              final max = maxTier == 'No limit' ? null : presets[maxTier]!;
+              final total = totalTier == 'No limit'
+                  ? null
+                  : presets[totalTier]!;
+              final count = int.tryParse(locations.text.trim());
+              String? validation;
+              if (enabled && path.isEmpty) {
+                validation = 'Enter the server base directory.';
+              } else if (count == null || count < 1 || count > 100) {
+                validation =
+                    'Maximum locations per user must be between 1 and 100.';
+              } else if (!allowData && !allowRepo) {
+                validation = 'Allow Data Folders or Backup Vaults, or both.';
+              } else if (max != null && presets[defaultTier]! > max) {
+                validation =
+                    'Choose a default capacity no larger than the maximum.';
+              } else if (max != null && total != null && max > total) {
+                validation = 'Choose a maximum capacity no larger than the total per user.';
+              }
+              if (validation != null) {
+                updateDialog?.call(() => error = validation);
+                return;
+              }
+              Navigator.pop(ctx, true);
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    final path = basePath.text.trim();
+    final locationCount = int.tryParse(locations.text.trim()) ?? 3;
+    Future<void>.delayed(const Duration(milliseconds: 400), () {
+      basePath.dispose();
+      locations.dispose();
+    });
+    if (saved != true || !mounted) return;
+    final response = await guarded(
+      context,
+      () => _v.savePersonalLocalStorageSettings({
+        'enabled': enabled,
+        'basePath': path.isEmpty ? null : path,
+        'defaultMaxBytes': presets[defaultTier],
+        'maxAllowedBytes': maxTier == 'No limit' ? null : presets[maxTier],
+        'userTotalMaxBytes': totalTier == 'No limit'
+            ? null
+            : presets[totalTier],
+        'maxLocationsPerUser': locationCount,
+        'allowDataPoints': allowData,
+        'allowRepoPoints': allowRepo,
+      }),
+    );
+    if (response == null || !mounted) return;
+    setState(() => _personalLocalStorage = response);
+    toast(context, 'Personal local storage rules saved.');
   }
 
   /// Explains and edits application-level transfer QoS. Capacities use preset
@@ -1775,6 +2045,32 @@ class _ConfigurationTabState extends ConsumerState<ConfigurationTab> {
                     alignment: Alignment.centerRight,
                     child: FilledButton.tonalIcon(
                       onPressed: _editCloudRegistration,
+                      icon: const Icon(Icons.tune),
+                      label: const Text('Configure'),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Card(
+            child: Column(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.lock_outline),
+                  title: const Text('Personal Local Storage'),
+                  subtitle: Text(
+                    toBool(_personalLocalStorage['enabled'])
+                        ? 'Users can create private local locations · up to ${_personalLocalStorage['maxLocationsPerUser'] ?? 3} per user'
+                        : 'Users cannot create personal local locations.',
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: FilledButton.tonalIcon(
+                      onPressed: _editPersonalLocalStorage,
                       icon: const Icon(Icons.tune),
                       label: const Text('Configure'),
                     ),

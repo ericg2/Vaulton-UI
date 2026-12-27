@@ -199,6 +199,12 @@ class _StatusTab extends ConsumerWidget {
                                 '${count('cloudConnections')} cloud',
                                 icon: Icons.cloud_outlined,
                               ),
+                              if (toInt(o['personalLocations']) > 0)
+                                chip(
+                                  ctx,
+                                  '${count('personalLocations')} personal',
+                                  icon: Icons.lock_outline,
+                                ),
                               chip(
                                 ctx,
                                 '${count('runningJobs')} running jobs',

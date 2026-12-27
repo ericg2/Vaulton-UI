@@ -92,7 +92,7 @@ class Point {
 
 class Root {
   Root({required this.id, required this.name, required this.userName, this.source, required this.maxBytes,
-      required this.allocatedBytes, required this.freeBytes, required this.isDataAllowed, required this.isRepoAllowed, required this.isOwner, this.cloudTokenExpiresAt, this.cloudTokenRefreshError, bool? isLocal})
+      required this.allocatedBytes, required this.freeBytes, required this.isDataAllowed, required this.isRepoAllowed, required this.isOwner, this.cloudTokenExpiresAt, this.cloudTokenRefreshError, bool? isLocal, this.isPersonal = false})
       : isLocal = isLocal ?? (source?['scheme'] == 'fs');
   final String id, name, userName;
   final Json? source;
@@ -100,7 +100,10 @@ class Root {
   final String? cloudTokenRefreshError;
   final int maxBytes, allocatedBytes, freeBytes;
   final bool isDataAllowed, isRepoAllowed, isOwner, isLocal;
+  /// A user-created private location. It is never shareable.
+  final bool isPersonal;
   bool get isPrivateCloud => isOwner && !isLocal;
+  bool get isShareable => isOwner && isLocal && !isPersonal;
   bool get cloudNeedsAttention =>
       cloudTokenRefreshError != null ||
       (cloudTokenExpiresAt != null && !cloudTokenExpiresAt!.isAfter(DateTime.now()));
@@ -120,6 +123,7 @@ class Root {
         cloudTokenExpiresAt: DateTime.tryParse('${j['cloudTokenExpiresAt'] ?? ''}'),
         cloudTokenRefreshError: toStr(j['cloudTokenRefreshError']),
         isLocal: j.containsKey('isLocal') ? toBool(j['isLocal']) : null,
+        isPersonal: toBool(j['isPersonal']),
       );
 }
 
