@@ -401,9 +401,9 @@ class _FilesPageState extends ConsumerState<FilesPage> {
       toast(context, 'No repository is available for restore.', error: true);
       return;
     }
-    RepoPoint? repo = repos.items.length == 1 ? repos.items.first : null;
+    Point? repo = repos.items.length == 1 ? repos.items.first : null;
     if (repo == null) {
-      repo = await showDialog<RepoPoint>(
+      repo = await showDialog<Point>(
         context: context,
         builder: (ctx) => SimpleDialog(
           title: const Text('Choose Repository'),
@@ -437,7 +437,7 @@ class _FilesPageState extends ConsumerState<FilesPage> {
               (s) => SimpleDialogOption(
                 onPressed: () => Navigator.pop(ctx, s),
                 child: Text(
-                  '${s.shortId}  ${s.time}',
+                  '${s.id}  ${s.time ?? ''}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -533,8 +533,9 @@ class _FilesPageState extends ConsumerState<FilesPage> {
                                 final ok = await confirm(
                                   ctx,
                                   'Revoke this share link?',
-                                  destructive: true,
-                                  action: 'Revoke',
+                                  'The link will stop working immediately.',
+                                  ok: 'Revoke',
+                                  danger: true,
                                 );
                                 if (!ok) return;
                                 await _v.revokeShare('${s['id']}');
@@ -574,7 +575,7 @@ class _FilesPageState extends ConsumerState<FilesPage> {
     );
     if (res == null || !mounted) return;
     final secret = '${res['secret'] ?? ''}';
-    final link = '${_v.api.baseUrl}/shares/public/$secret/content';
+    final link = '${_v.api.session.baseUrl}/shares/public/$secret/content';
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(

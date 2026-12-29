@@ -18,6 +18,7 @@ import '../../core/vaulton.dart';
 import '../../core/widgets.dart';
 import '../../platform/desktop_window.dart';
 import '../../platform/local_files.dart';
+import '../backups/job_detail_page.dart';
 import '../transfers/download_sheet.dart';
 import '../transfers/transfer_manager.dart';
 import '../sync/sync_models.dart';
