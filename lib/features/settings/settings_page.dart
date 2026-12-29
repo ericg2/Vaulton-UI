@@ -18,7 +18,7 @@ import '../admin/configuration_page.dart';
 import '../transfers/transfer_manager.dart';
 
 /// Keep in sync with `version:` in pubspec.yaml.
-const kAppVersion = '1.3.27';
+const kAppVersion = '1.3.33';
 
 Widget _usageLine(String label, String value) => Padding(
   padding: const EdgeInsets.symmetric(vertical: 5),
