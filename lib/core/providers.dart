@@ -239,6 +239,27 @@ class AuthController extends Notifier<AuthState> {
     }
   }
 
+  /// Completes sign-in after a WebAuthn passkey assertion was verified by the server.
+  Future<void> signInWithPasskey(String url, AuthTokens tokens) async {
+    _accountPassword = null;
+    await _s.setBaseUrl(url);
+    await _s.setTokens(tokens);
+    try {
+      final u = await _v.me();
+      await _s.setUser(u.userName);
+      try {
+        await WakeService.refreshConfig(_v, _s);
+      } catch (_) {
+        // Keep the cached wake config if the server is temporarily unreachable.
+      }
+      ref.read(accountsProvider.notifier).remember(url, u.userName);
+      state = AuthState(AuthStatus.signedIn, user: u);
+    } catch (_) {
+      await _s.clearTokensIf(tokens.refresh);
+      rethrow;
+    }
+  }
+
   Future<void> refreshUser() async {
     final u = await _v.me();
     state = AuthState(AuthStatus.signedIn, user: u);

@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:passkeys/authenticator.dart';
+import 'package:passkeys/types.dart';
 
 import '../../core/providers.dart';
 import '../../core/api_client.dart';
@@ -503,6 +505,90 @@ class _LoginPageState extends ConsumerState<LoginPage>
     }
   }
 
+  /// Passwordless sign-in using a WebAuthn passkey enrolled on this account.
+  Future<void> _passkeySignIn() async {
+    if (_busy) return;
+    if (_host.text.trim().isEmpty && !_editServer) {
+      setState(() => _editServer = true);
+      return;
+    }
+    if (_host.text.trim().isEmpty) {
+      setState(() => _error = 'Enter your server address first.');
+      return;
+    }
+    final port = int.tryParse(_port.text.trim());
+    if (_port.text.trim().isNotEmpty && (port == null || port < 1 || port > 65535)) {
+      setState(() => _error = 'Invalid port.');
+      return;
+    }
+    final generation = ++_attemptGeneration;
+    final cancelToken = CancelToken();
+    _attemptCancelToken = cancelToken;
+    setState(() {
+      _busy = true;
+      _busyLabel = 'Waiting for Passkey…';
+      _error = null;
+    });
+    final session = ref.read(sessionProvider);
+    final auth = ref.read(authProvider.notifier);
+    final v = ref.read(vaultonProvider);
+    FocusManager.instance.primaryFocus?.unfocus();
+    try {
+      final url = _serverUrl();
+      final userName = _user.text.trim();
+      await session.setBaseUrl(url);
+      if (generation != _attemptGeneration || cancelToken.isCancelled) return;
+      if (session.hasWakeConfigFor(url)) {
+        setState(() => _busyLabel = 'Waking Server…');
+        final ready = await WakeService.ensureReady(
+          ApiClient(session),
+          cancelToken: cancelToken,
+        );
+        if (generation != _attemptGeneration || cancelToken.isCancelled) return;
+        if (!ready) {
+          if (mounted) {
+            setState(() => _error = 'The server did not come online. Check your network and wake configuration, then try again.');
+          }
+          return;
+        }
+      }
+      if (generation != _attemptGeneration || cancelToken.isCancelled) return;
+      if (mounted) setState(() => _busyLabel = 'Waiting for Passkey…');
+      final options = await v.passkeyLoginOptions(
+        userName: userName.isEmpty ? null : userName,
+      );
+      if (generation != _attemptGeneration || cancelToken.isCancelled) return;
+      final webAuthnOptions = Map<String, dynamic>.from(options)
+        ..['timeout'] = options['timeoutMs'];
+      final response = await PasskeyAuthenticator().authenticate(
+        AuthenticateRequestType.fromJson(webAuthnOptions),
+      );
+      if (generation != _attemptGeneration || cancelToken.isCancelled) return;
+      if (mounted) setState(() => _busyLabel = 'Signing In…');
+      final tokens = await v.passkeyLoginVerify(
+        challengeId: '${options['challengeId']}',
+        credentialId: response.id,
+        clientDataJson: response.clientDataJSON,
+        authenticatorData: response.authenticatorData,
+        signature: response.signature,
+      );
+      if (generation != _attemptGeneration || cancelToken.isCancelled) return;
+      await auth.signInWithPasskey(url, AuthTokens.fromJson(tokens));
+    } catch (e) {
+      if (!mounted ||
+          generation != _attemptGeneration ||
+          cancelToken.isCancelled) {
+        return;
+      }
+      setState(() => _error = ApiException.from(e).message);
+    } finally {
+      if (generation == _attemptGeneration) {
+        _attemptCancelToken = null;
+        if (mounted) setState(() => _busy = false);
+      }
+    }
+  }
+
   // ---------------------------------------------------------------- widgets
 
   Widget _wakePill(bool on, ColorScheme cs, TextTheme t) {
@@ -965,6 +1051,12 @@ class _LoginPageState extends ConsumerState<LoginPage>
                                       : const Text('Sign In', key: ValueKey('sign-in')),
                                 ),
                               ),
+                            ),
+                            const SizedBox(height: 10),
+                            OutlinedButton.icon(
+                              onPressed: _busy ? null : _passkeySignIn,
+                              icon: const Icon(Icons.fingerprint),
+                              label: const Text('Sign In with Passkey'),
                             ),
                           ],
                         ),
