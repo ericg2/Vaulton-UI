@@ -88,6 +88,7 @@ class _PasskeysCardState extends State<PasskeysCard> {
       final response = await PasskeyAuthenticator().register(request);
       await widget.v.passkeyRegisterVerify(
         challengeId: challengeId,
+        credentialId: response.id,
         clientDataJson: response.clientDataJSON,
         attestationObject: response.attestationObject,
         name: name,

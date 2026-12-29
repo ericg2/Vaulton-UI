@@ -165,6 +165,7 @@ class Vaulton {
       toJson(await _req('POST', '/auth/passkeys/register/options'));
   Future<Json> passkeyRegisterVerify({
     required String challengeId,
+    required String credentialId,
     required String clientDataJson,
     required String attestationObject,
     String? name,
@@ -175,6 +176,7 @@ class Vaulton {
       '/auth/passkeys/register/verify',
       body: {
         'challengeId': challengeId,
+        'credentialId': credentialId,
         'clientDataJson': clientDataJson,
         'attestationObject': attestationObject,
         'name': ?name,
