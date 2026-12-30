@@ -49,7 +49,7 @@ void main() {
       await pumpTestApp(const WorkflowRunPage(id: 'run'), api: api),
     );
     await tester.pumpAndSettle();
-    expect(find.text('After backup', findRichText: true), findsNothing);
+    expect(find.textContaining('After backup'), findsOneWidget);
     expect(find.byTooltip('Open Job'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
