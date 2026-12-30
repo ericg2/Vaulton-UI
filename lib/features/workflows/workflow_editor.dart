@@ -6,6 +6,7 @@ import '../../core/models.dart';
 import '../../core/providers.dart';
 import '../../core/timezones.dart';
 import '../../core/workflow_models.dart';
+import 'workflow_retention.dart';
 
 /// Edits a workflow using server validation and the repository job contracts.
 class WorkflowEditor extends ConsumerStatefulWidget {
@@ -168,12 +169,19 @@ class _WorkflowEditorState extends ConsumerState<WorkflowEditor> {
       final api = ref.read(vaultonProvider);
       if (save) {
         if (_tasks.any((t) => t.mode == 'retention')) {
+          final (_, repos) = await _points;
+          if (!mounted) return;
+          final scope = retentionScope(
+            _tasks,
+            repositoryNames: {for (final r in repos) r.id: r.name},
+          );
           final ok = await showDialog<bool>(
             context: context,
             builder: (c) => AlertDialog(
               title: const Text('Confirm Retention'),
-              content: const Text(
-                'Retention tasks can permanently delete snapshots in their selected repositories. Save this workflow with those tasks?',
+              scrollable: true,
+              content: Text(
+                'These tasks can permanently delete snapshots.\n\n$scope',
               ),
               actions: [
                 TextButton(

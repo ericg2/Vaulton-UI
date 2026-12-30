@@ -11,6 +11,7 @@ import '../../core/workflow_models.dart';
 import '../backups/job_detail_page.dart';
 import 'workflow_editor.dart';
 import 'workflow_run_graph.dart';
+import 'workflow_retention.dart';
 
 /// Lists reusable workflows and starts runs on the server.
 class WorkflowsPage extends ConsumerStatefulWidget {
@@ -55,8 +56,9 @@ class _WorkflowsPageState extends ConsumerState<WorkflowsPage> {
         context: context,
         builder: (c) => AlertDialog(
           title: const Text('Run Retention Tasks?'),
-          content: const Text(
-            'This workflow can permanently delete snapshots in the repositories selected by its retention tasks.',
+          scrollable: true,
+          content: Text(
+            'These tasks can permanently delete snapshots.\n\n${retentionScope(definition.tasks)}',
           ),
           actions: [
             TextButton(
