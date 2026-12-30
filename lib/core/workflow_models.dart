@@ -7,11 +7,13 @@ class WorkflowTask {
     required this.repoId,
     required this.options,
     this.dependsOn = const [],
+    this.maxAttempts = 1,
   });
 
   final String id, repoId;
   final Json options;
   final List<String> dependsOn;
+  final int maxAttempts;
 
   String get mode => toStr(options['mode']) ?? '';
 
@@ -19,11 +21,13 @@ class WorkflowTask {
     String? repoId,
     Json? options,
     List<String>? dependsOn,
+    int? maxAttempts,
   }) => WorkflowTask(
     id: id,
     repoId: repoId ?? this.repoId,
     options: options ?? this.options,
     dependsOn: dependsOn ?? this.dependsOn,
+    maxAttempts: maxAttempts ?? this.maxAttempts,
   );
 
   Json toRequest() => {
@@ -31,6 +35,7 @@ class WorkflowTask {
     'repoId': repoId,
     'options': options,
     'dependsOn': dependsOn,
+    'maxAttempts': maxAttempts,
   };
 
   factory WorkflowTask.fromJson(Json json) => WorkflowTask(
@@ -38,6 +43,7 @@ class WorkflowTask {
     repoId: toStr(json['repoId']) ?? '',
     options: toJson(json['options']),
     dependsOn: toStrList(json['dependsOn']),
+    maxAttempts: json['maxAttempts'] == null ? 1 : toInt(json['maxAttempts']),
   );
 }
 
@@ -136,10 +142,13 @@ class WorkflowTaskRun {
     this.error,
     this.startedAt,
     this.endAt,
+    this.nextAttemptAt,
+    this.attempts = const [],
   });
   final String taskId, state;
   final String? jobId, error;
-  final DateTime? startedAt, endAt;
+  final DateTime? startedAt, endAt, nextAttemptAt;
+  final List<WorkflowTaskAttempt> attempts;
 
   factory WorkflowTaskRun.fromJson(Json json) => WorkflowTaskRun(
     taskId: toStr(json['taskId']) ?? '',
@@ -148,7 +157,20 @@ class WorkflowTaskRun {
     error: toStr(json['error']),
     startedAt: toDate(json['startedAt']),
     endAt: toDate(json['endAt']),
+    nextAttemptAt: toDate(json['nextAttemptAt']),
+    attempts: (json['attempts'] as List? ?? [])
+        .map((a) => WorkflowTaskAttempt.fromJson(toJson(a)))
+        .toList(),
   );
+}
+
+/// One queued repository job for a workflow task.
+class WorkflowTaskAttempt {
+  const WorkflowTaskAttempt(this.number, this.jobId);
+  final int number;
+  final String jobId;
+  factory WorkflowTaskAttempt.fromJson(Json json) =>
+      WorkflowTaskAttempt(toInt(json['number']), toStr(json['jobId']) ?? '');
 }
 
 /// The frozen graph and current state of a run.

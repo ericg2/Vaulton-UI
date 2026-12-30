@@ -334,29 +334,54 @@ class _WorkflowRunPageState extends ConsumerState<WorkflowRunPage> {
                         .where((r) => r.taskId == task.id)
                         .firstOrNull;
                     return Card(
-                      child: ListTile(
-                        title: Text('${task.id} · ${task.mode}'),
-                        subtitle: Text(
-                          [
-                            state?.state ?? 'Waiting',
-                            if (task.dependsOn.isNotEmpty)
-                              'After ${task.dependsOn.join(', ')}',
-                            if (state?.error != null) state!.error!,
-                          ].join('\n'),
-                        ),
-                        trailing: state?.jobId == null
-                            ? null
-                            : IconButton(
-                                tooltip: 'Open Job',
-                                icon: const Icon(Icons.open_in_new),
-                                onPressed: () => Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) =>
-                                        JobDetailPage(jobId: state!.jobId!),
+                      child: Column(
+                        children: [
+                          ListTile(
+                            title: Text('${task.id} · ${task.mode}'),
+                            subtitle: Text(
+                              [
+                                if (state?.nextAttemptAt != null)
+                                  'Retry scheduled · ${fmtDate(state!.nextAttemptAt)}'
+                                else
+                                  state?.state ?? 'Waiting',
+                                if (state != null && state.attempts.isNotEmpty)
+                                  'Attempts: ${state.attempts.length}',
+                                if (task.dependsOn.isNotEmpty)
+                                  'After ${task.dependsOn.join(', ')}',
+                                if (state?.error != null) state!.error!,
+                              ].join('\n'),
+                            ),
+                            trailing: state?.jobId == null
+                                ? null
+                                : IconButton(
+                                    tooltip: 'Open Job',
+                                    icon: const Icon(Icons.open_in_new),
+                                    onPressed: () => Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) =>
+                                            JobDetailPage(jobId: state!.jobId!),
+                                      ),
+                                    ),
                                   ),
-                                ),
-                              ),
+                          ),
+                          if (state != null && state.attempts.length > 1)
+                            Wrap(
+                              children: [
+                                for (final attempt in state.attempts)
+                                  TextButton(
+                                    onPressed: () => Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) =>
+                                            JobDetailPage(jobId: attempt.jobId),
+                                      ),
+                                    ),
+                                    child: Text('Attempt ${attempt.number}'),
+                                  ),
+                              ],
+                            ),
+                        ],
                       ),
                     );
                   },

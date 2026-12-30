@@ -492,6 +492,22 @@ class _WorkflowEditorState extends ConsumerState<WorkflowEditor> {
               repos,
               (id) => _change(task.copyWith(repoId: id)),
             ),
+            if (task.mode == 'check')
+              DropdownButtonFormField<int>(
+                key: ValueKey('attempts-${task.id}'),
+                initialValue: task.maxAttempts,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Maximum Attempts',
+                ),
+                items: [
+                  for (final n in [1, 2, 3])
+                    DropdownMenuItem(value: n, child: Text('$n')),
+                ],
+                onChanged: (n) {
+                  if (n != null) _change(task.copyWith(maxAttempts: n));
+                },
+              ),
             if (task.mode == 'backup') ...[
               _picker(
                 'Data Point',
