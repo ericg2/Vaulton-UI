@@ -7,6 +7,7 @@ import '../../core/providers.dart';
 import '../../core/timezones.dart';
 import '../../core/workflow_models.dart';
 import 'workflow_retention.dart';
+import 'workflow_copy.dart';
 
 /// Edits a workflow using server validation and the repository job contracts.
 class WorkflowEditor extends ConsumerStatefulWidget {
@@ -86,6 +87,7 @@ class _WorkflowEditorState extends ConsumerState<WorkflowEditor> {
             'mode': mode,
             if (mode == 'backup') 'path': '/',
             if (mode == 'retention') 'policy': {'keepLast': 1},
+            if (mode == 'copy') ...{'sourcePath': '/', 'destinationPath': '/'},
           },
         ),
       );
@@ -202,6 +204,35 @@ class _WorkflowEditorState extends ConsumerState<WorkflowEditor> {
     try {
       final api = ref.read(vaultonProvider);
       if (save) {
+        if (_tasks.any((t) => t.mode == 'copy')) {
+          final (datas, _) = await _points;
+          if (!mounted) return;
+          final scope = copyScope(
+            _tasks,
+            pointNames: {for (final p in datas) p.id: p.name},
+          );
+          final ok = await showDialog<bool>(
+            context: context,
+            builder: (c) => AlertDialog(
+              title: const Text('Confirm Copy Destinations'),
+              scrollable: true,
+              content: Text(
+                'Copies may overwrite files at the destination.\n\n$scope',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(c, false),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(c, true),
+                  child: const Text('Continue'),
+                ),
+              ],
+            ),
+          );
+          if (ok != true || !mounted) return;
+        }
         if (_tasks.any((t) => t.mode == 'retention')) {
           final (_, repos) = await _points;
           if (!mounted) return;
@@ -314,6 +345,10 @@ class _WorkflowEditorState extends ConsumerState<WorkflowEditor> {
                   child: Text('Backup Repository'),
                 ),
                 PopupMenuItem(value: 'check', child: Text('Check Repository')),
+                PopupMenuItem(
+                  value: 'copy',
+                  child: Text('Copy Between Data Points'),
+                ),
                 PopupMenuItem(
                   value: 'retention',
                   child: Text('Apply Retention'),
@@ -516,6 +551,7 @@ class _WorkflowEditorState extends ConsumerState<WorkflowEditor> {
     'backup' => 'Backup Repository',
     'check' => 'Check Repository',
     'retention' => 'Apply Retention',
+    'copy' => 'Copy Data',
     _ => mode,
   };
 
@@ -543,12 +579,43 @@ class _WorkflowEditorState extends ConsumerState<WorkflowEditor> {
                 ),
               ],
             ),
-            _picker(
-              'Repository',
-              task.repoId,
-              repos,
-              (id) => _change(task.copyWith(repoId: id)),
-            ),
+            if (task.mode != 'copy')
+              _picker(
+                'Repository',
+                task.repoId,
+                repos,
+                (id) => _change(task.copyWith(repoId: id)),
+              ),
+            if (task.mode == 'copy') ...[
+              _picker(
+                'Source Data Point',
+                '${options['sourcePointId'] ?? ''}',
+                datas,
+                (id) => updateOptions({...options, 'sourcePointId': id}),
+              ),
+              TextFormField(
+                key: ValueKey('source-path-${task.id}'),
+                initialValue: '${options['sourcePath'] ?? '/'}',
+                decoration: const InputDecoration(labelText: 'Source Path'),
+                onChanged: (v) => updateOptions({...options, 'sourcePath': v}),
+              ),
+              _picker(
+                'Destination Data Point',
+                '${options['destinationPointId'] ?? ''}',
+                datas,
+                (id) => updateOptions({...options, 'destinationPointId': id}),
+              ),
+              TextFormField(
+                key: ValueKey('destination-path-${task.id}'),
+                initialValue: '${options['destinationPath'] ?? '/'}',
+                decoration: const InputDecoration(
+                  labelText: 'Destination Path',
+                ),
+                onChanged: (v) =>
+                    updateOptions({...options, 'destinationPath': v}),
+              ),
+              const Text('Files at the destination may be overwritten.'),
+            ],
             if (task.mode == 'check')
               DropdownButtonFormField<int>(
                 key: ValueKey('attempts-${task.id}'),

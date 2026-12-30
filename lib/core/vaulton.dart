@@ -689,14 +689,29 @@ class Vaulton {
   Future<WorkflowRun> runWorkflow(String id) async =>
       WorkflowRun.fromJson(toJson(await _req('POST', '/workflows/$id/run')));
 
-  Future<Paged<WorkflowRun>> workflowRuns({String? cursor, String? definitionId, int limit = 50}) async =>
-      Paged.from(await _req('GET', '/workflows/runs',
-          q: _pg(cursor, limit, null, {'definitionId': definitionId})), WorkflowRun.fromJson);
+  Future<Paged<WorkflowRun>> workflowRuns({
+    String? cursor,
+    String? definitionId,
+    int limit = 50,
+  }) async => Paged.from(
+    await _req(
+      'GET',
+      '/workflows/runs',
+      q: _pg(cursor, limit, null, {'definitionId': definitionId}),
+    ),
+    WorkflowRun.fromJson,
+  );
 
   Future<WorkflowRunDetail> workflowRun(String id) async =>
       WorkflowRunDetail.fromJson(
         toJson(await _req('GET', '/workflows/runs/$id')),
       );
+
+  Future<void> acknowledgeWorkflowCopy(String runId, String taskId) => _req(
+    'POST',
+    '/workflows/runs/$runId/copies/${_e(taskId)}/acknowledge',
+    body: {'confirmStopped': true},
+  );
 
   Future<void> cancelWorkflowRun(String id) =>
       _req('POST', '/workflows/runs/$id/cancel');

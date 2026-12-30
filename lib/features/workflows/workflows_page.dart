@@ -12,6 +12,7 @@ import '../backups/job_detail_page.dart';
 import 'workflow_editor.dart';
 import 'workflow_run_graph.dart';
 import 'workflow_retention.dart';
+import 'workflow_copy.dart';
 
 /// Lists reusable workflows and starts runs on the server.
 class WorkflowsPage extends ConsumerStatefulWidget {
@@ -51,6 +52,29 @@ class _WorkflowsPageState extends ConsumerState<WorkflowsPage> {
   }
 
   Future<void> _run(WorkflowDefinition definition) async {
+    if (definition.tasks.any((t) => t.mode == 'copy')) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('Run Copy Tasks?'),
+          scrollable: true,
+          content: Text(
+            'Copies may overwrite files at the destination.\n\n${copyScope(definition.tasks)}',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('Run Workflow'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
     if (definition.tasks.any((t) => t.mode == 'retention')) {
       final ok = await showDialog<bool>(
         context: context,
@@ -269,6 +293,37 @@ class _WorkflowRunPageState extends ConsumerState<WorkflowRunPage> {
     }
   }
 
+  Future<void> _acknowledge(String taskId) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Confirm Copy Stopped'),
+        content: const Text(
+          'Verify that the transfer has stopped in the storage backend. Acknowledging releases its reserved capacity.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Confirm Stopped'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await ref
+          .read(vaultonProvider)
+          .acknowledgeWorkflowCopy(widget.id, taskId);
+      await _load();
+    } catch (e) {
+      if (mounted) toast(context, '$e', error: true);
+    }
+  }
+
   Future<void> _cancel() async {
     setState(() => _cancelling = true);
     try {
@@ -349,6 +404,9 @@ class _WorkflowRunPageState extends ConsumerState<WorkflowRunPage> {
                                 if (task.dependsOn.isNotEmpty)
                                   'After ${task.dependsOn.join(', ')}',
                                 if (state?.error != null) state!.error!,
+                                if (state?.copy != null &&
+                                    state!.copy!.totalBytes > 0)
+                                  '${fmtBytes(state.copy!.doneBytes)} / ${fmtBytes(state.copy!.totalBytes)}',
                               ].join('\n'),
                             ),
                             trailing: state?.jobId == null
@@ -365,6 +423,11 @@ class _WorkflowRunPageState extends ConsumerState<WorkflowRunPage> {
                                     ),
                                   ),
                           ),
+                          if (state?.copy?.state == 'Uncertain')
+                            TextButton(
+                              onPressed: () => _acknowledge(task.id),
+                              child: const Text('Confirm Copy Stopped'),
+                            ),
                           if (state != null && state.attempts.length > 1)
                             Wrap(
                               children: [

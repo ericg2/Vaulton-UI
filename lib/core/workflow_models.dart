@@ -32,7 +32,7 @@ class WorkflowTask {
 
   Json toRequest() => {
     'id': id,
-    'repoId': repoId,
+    'repoId': mode == 'copy' ? '00000000-0000-0000-0000-000000000000' : repoId,
     'options': options,
     'dependsOn': dependsOn,
     'maxAttempts': maxAttempts,
@@ -144,11 +144,13 @@ class WorkflowTaskRun {
     this.endAt,
     this.nextAttemptAt,
     this.attempts = const [],
+    this.copy,
   });
   final String taskId, state;
   final String? jobId, error;
   final DateTime? startedAt, endAt, nextAttemptAt;
   final List<WorkflowTaskAttempt> attempts;
+  final WorkflowCopyProgress? copy;
 
   factory WorkflowTaskRun.fromJson(Json json) => WorkflowTaskRun(
     taskId: toStr(json['taskId']) ?? '',
@@ -158,9 +160,24 @@ class WorkflowTaskRun {
     startedAt: toDate(json['startedAt']),
     endAt: toDate(json['endAt']),
     nextAttemptAt: toDate(json['nextAttemptAt']),
+    copy: json['copy'] is Map
+        ? WorkflowCopyProgress.fromJson(toJson(json['copy']))
+        : null,
     attempts: (json['attempts'] as List? ?? [])
         .map((a) => WorkflowTaskAttempt.fromJson(toJson(a)))
         .toList(),
+  );
+}
+
+/// Last observed state of a server-side copy.
+class WorkflowCopyProgress {
+  const WorkflowCopyProgress(this.state, this.doneBytes, this.totalBytes);
+  final String state;
+  final int doneBytes, totalBytes;
+  factory WorkflowCopyProgress.fromJson(Json json) => WorkflowCopyProgress(
+    toStr(json['state']) ?? '',
+    toInt(json['doneBytes']),
+    toInt(json['totalBytes']),
   );
 }
 
