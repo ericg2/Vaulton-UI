@@ -332,7 +332,32 @@ class _WorkflowEditorState extends ConsumerState<WorkflowEditor> {
               ),
             );
             final graph = wide
-                ? SizedBox(height: 330, child: _canvas())
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(height: 300, child: _canvas()),
+                      if (_tasks.isNotEmpty)
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              for (final task in _tasks)
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 8),
+                                  child: ChoiceChip(
+                                    label: Text(
+                                      '${task.id} · ${_label(task.mode)}',
+                                    ),
+                                    selected: _selected == task.id,
+                                    onSelected: (_) =>
+                                        setState(() => _selected = task.id),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  )
                 : Column(
                     children: [
                       for (final t in _tasks)
