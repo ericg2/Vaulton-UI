@@ -159,6 +159,18 @@ class _WorkflowsPageState extends ConsumerState<WorkflowsPage> {
                     onPressed: () => _edit(d),
                     child: const Text('Edit'),
                   ),
+                  TextButton(
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => WorkflowHistoryPage(
+                          definitionId: d.id,
+                          name: d.name,
+                        ),
+                      ),
+                    ),
+                    child: const Text('History'),
+                  ),
                   IconButton(
                     tooltip: 'Delete Workflow',
                     onPressed: () => _delete(d),
@@ -176,12 +188,17 @@ class _WorkflowsPageState extends ConsumerState<WorkflowsPage> {
 
 /// Shows paginated workflow execution history.
 class WorkflowHistoryPage extends ConsumerWidget {
-  const WorkflowHistoryPage({super.key});
+  const WorkflowHistoryPage({super.key, this.definitionId, this.name});
+  final String? definitionId, name;
   @override
   Widget build(BuildContext context, WidgetRef ref) => Scaffold(
-    appBar: AppBar(title: const Text('Workflow Runs')),
+    appBar: AppBar(
+      title: Text(name == null ? 'Workflow Runs' : 'Runs · $name'),
+    ),
     body: CursorList<WorkflowRun>(
-      fetch: (cursor) => ref.read(vaultonProvider).workflowRuns(cursor: cursor),
+      fetch: (cursor) => ref
+          .read(vaultonProvider)
+          .workflowRuns(cursor: cursor, definitionId: definitionId),
       empty: 'No workflow runs yet.',
       itemBuilder: (context, run, _) => Card(
         child: ListTile(

@@ -689,13 +689,9 @@ class Vaulton {
   Future<WorkflowRun> runWorkflow(String id) async =>
       WorkflowRun.fromJson(toJson(await _req('POST', '/workflows/$id/run')));
 
-  Future<Paged<WorkflowRun>> workflowRuns({
-    String? cursor,
-    int limit = 50,
-  }) async => Paged.from(
-    await _req('GET', '/workflows/runs', q: _pg(cursor, limit, null)),
-    WorkflowRun.fromJson,
-  );
+  Future<Paged<WorkflowRun>> workflowRuns({String? cursor, String? definitionId, int limit = 50}) async =>
+      Paged.from(await _req('GET', '/workflows/runs',
+          q: _pg(cursor, limit, null, {'definitionId': definitionId})), WorkflowRun.fromJson);
 
   Future<WorkflowRunDetail> workflowRun(String id) async =>
       WorkflowRunDetail.fromJson(
