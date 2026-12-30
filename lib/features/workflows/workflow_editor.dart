@@ -91,6 +91,69 @@ class _WorkflowEditorState extends ConsumerState<WorkflowEditor> {
     });
   }
 
+  void _template(String template) {
+    if (_tasks.isNotEmpty) return;
+    setState(() {
+      if (template == 'backup-check') {
+        _tasks.addAll([
+          const WorkflowTask(
+            id: 'backup',
+            repoId: '',
+            options: {'mode': 'backup', 'path': '/'},
+          ),
+          const WorkflowTask(
+            id: 'check',
+            repoId: '',
+            options: {'mode': 'check'},
+            dependsOn: ['backup'],
+          ),
+        ]);
+      } else if (template == 'parallel-backups') {
+        _tasks.addAll([
+          const WorkflowTask(
+            id: 'backup1',
+            repoId: '',
+            options: {'mode': 'backup', 'path': '/'},
+          ),
+          const WorkflowTask(
+            id: 'backup2',
+            repoId: '',
+            options: {'mode': 'backup', 'path': '/'},
+          ),
+        ]);
+      }
+      _selected = _tasks.firstOrNull?.id;
+    });
+  }
+
+  Future<void> _previewSchedule() async {
+    try {
+      final times = await ref
+          .read(vaultonProvider)
+          .previewCron(_cron.text, tz: _zone);
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('Next Occurrences'),
+          content: Text(
+            times.isEmpty
+                ? 'No upcoming occurrences.'
+                : 'Times shown in your local time zone.\n\n${times.map((t) => t.toLocal().toString().split('.').first).join('\n')}',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    }
+  }
+
   void _change(WorkflowTask task) => setState(() {
     _tasks[_tasks.indexWhere((t) => t.id == task.id)] = task;
     _error = null;
@@ -267,6 +330,25 @@ class _WorkflowEditorState extends ConsumerState<WorkflowEditor> {
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                     palette,
+                    if (_tasks.isEmpty)
+                      PopupMenuButton<String>(
+                        tooltip: 'Starter Templates',
+                        onSelected: _template,
+                        itemBuilder: (_) => const [
+                          PopupMenuItem(
+                            value: 'backup-check',
+                            child: Text('Backup Then Check'),
+                          ),
+                          PopupMenuItem(
+                            value: 'parallel-backups',
+                            child: Text('Parallel Backups'),
+                          ),
+                        ],
+                        child: const Padding(
+                          padding: EdgeInsets.all(12),
+                          child: Text('Starter Templates'),
+                        ),
+                      ),
                   ],
                 ),
                 if (wide && inspector != null)
@@ -302,6 +384,14 @@ class _WorkflowEditorState extends ConsumerState<WorkflowEditor> {
                         )
                         .toList(),
                     onChanged: (v) => setState(() => _zone = v ?? 'UTC'),
+                  ),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: _previewSchedule,
+                      icon: const Icon(Icons.schedule),
+                      label: const Text('Preview Schedule'),
+                    ),
                   ),
                 ],
                 if (_error != null)
