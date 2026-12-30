@@ -143,6 +143,18 @@ class _WorkflowsPageState extends ConsumerState<WorkflowsPage> {
               if (d.cron != null) Text('${d.cron} · ${d.timeZone}'),
               if (d.nextRunAt != null)
                 Text('Next run: ${fmtDate(d.nextRunAt)}'),
+              if (d.latestRunId != null)
+                TextButton(
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => WorkflowRunPage(id: d.latestRunId!),
+                    ),
+                  ),
+                  child: Text(
+                    'Last run: ${d.latestRunState} · ${fmtDate(d.latestRunAt)}',
+                  ),
+                ),
               if (d.lastError != null)
                 Text(
                   d.lastError!,
