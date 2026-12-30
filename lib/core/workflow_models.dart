@@ -51,6 +51,7 @@ class WorkflowDefinition {
     required this.tasks,
     this.cron,
     this.timeZone = 'UTC',
+    this.failurePolicy = 'Stop',
     this.nextRunAt,
     this.lastRunAt,
     this.lastError,
@@ -59,7 +60,7 @@ class WorkflowDefinition {
     this.latestRunAt,
   });
 
-  final String id, name, timeZone;
+  final String id, name, timeZone, failurePolicy;
   final int version;
   final bool enabled;
   final List<WorkflowTask> tasks;
@@ -70,6 +71,7 @@ class WorkflowDefinition {
 
   Json toRequest() => {
     'name': name,
+    'failurePolicy': failurePolicy,
     'version': version,
     'enabled': enabled,
     'tasks': tasks.map((t) => t.toRequest()).toList(),
@@ -87,6 +89,7 @@ class WorkflowDefinition {
         .toList(),
     cron: toStr(json['cron']),
     timeZone: toStr(json['timeZone']) ?? 'UTC',
+    failurePolicy: toStr(json['failurePolicy']) ?? 'Stop',
     nextRunAt: toDate(json['nextRunAt']),
     lastRunAt: toDate(json['lastRunAt']),
     lastError: toStr(json['lastError']),

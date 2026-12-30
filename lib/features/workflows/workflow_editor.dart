@@ -26,6 +26,7 @@ class _WorkflowEditorState extends ConsumerState<WorkflowEditor> {
   late bool _enabled = widget.definition?.enabled ?? true;
   late bool _scheduled = widget.definition?.cron != null;
   late String _zone = widget.definition?.timeZone ?? 'UTC';
+  late String _failurePolicy = widget.definition?.failurePolicy ?? 'Stop';
   String? _selected, _error;
   bool _busy = false;
   late final Future<(List<Point>, List<Point>)> _points = _loadPoints();
@@ -62,6 +63,7 @@ class _WorkflowEditorState extends ConsumerState<WorkflowEditor> {
   Json get _request => {
     'name': _name.text.trim(),
     'enabled': _enabled,
+    'failurePolicy': _failurePolicy,
     if (widget.definition != null) 'version': widget.definition!.version,
     'tasks': _tasks.map((t) => t.toRequest()).toList(),
     'cron': _scheduled ? _cron.text.trim() : null,
@@ -373,6 +375,25 @@ class _WorkflowEditorState extends ConsumerState<WorkflowEditor> {
                   if (inspector != null) panel,
                 ],
                 const Divider(),
+                DropdownButtonFormField<String>(
+                  initialValue: _failurePolicy,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'On Task Failure',
+                  ),
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'Stop',
+                      child: Text('Stop Workflow'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'ContinueIndependent',
+                      child: Text('Continue Independent Tasks'),
+                    ),
+                  ],
+                  onChanged: (v) =>
+                      setState(() => _failurePolicy = v ?? 'Stop'),
+                ),
                 SwitchListTile(
                   title: const Text('Recurring Schedule'),
                   value: _scheduled,
