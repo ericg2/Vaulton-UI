@@ -157,6 +157,38 @@ class _WorkflowEditorState extends ConsumerState<WorkflowEditor> {
     }
   }
 
+  void _duplicateBackup(WorkflowTask task) {
+    if (_tasks.length >= 64) return;
+    var n = 1;
+    while (_tasks.any((t) => t.id == 'task$n')) {
+      n++;
+    }
+    setState(() {
+      final id = 'task$n';
+      _tasks.add(WorkflowTask(id: id, repoId: '', options: {...task.options}));
+      _selected = id;
+    });
+  }
+
+  void _shareSource(WorkflowTask task) {
+    final dataId = task.options['dataId'];
+    if (dataId == null) return;
+    setState(() {
+      for (var i = 0; i < _tasks.length; i++) {
+        final other = _tasks[i];
+        if (other.mode == 'backup' && other.id != task.id) {
+          _tasks[i] = other.copyWith(
+            options: {
+              ...other.options,
+              'dataId': dataId,
+              'path': task.options['path'] ?? '/',
+            },
+          );
+        }
+      }
+    });
+  }
+
   void _change(WorkflowTask task) => setState(() {
     _tasks[_tasks.indexWhere((t) => t.id == task.id)] = task;
     _error = null;
@@ -522,6 +554,26 @@ class _WorkflowEditorState extends ConsumerState<WorkflowEditor> {
                 onChanged: (v) => updateOptions({...options, 'path': v}),
               ),
             ],
+            if (task.mode == 'backup')
+              Wrap(
+                spacing: 8,
+                children: [
+                  TextButton.icon(
+                    onPressed: _tasks.length >= 64
+                        ? null
+                        : () => _duplicateBackup(task),
+                    icon: const Icon(Icons.copy_outlined),
+                    label: const Text('Duplicate for Another Repository'),
+                  ),
+                  if (_tasks.where((t) => t.mode == 'backup').length > 1)
+                    TextButton(
+                      onPressed: options['dataId'] == null
+                          ? null
+                          : () => _shareSource(task),
+                      child: const Text('Use Source for All Backups'),
+                    ),
+                ],
+              ),
             if (task.mode == 'retention') ...[
               const Text(
                 'Retention can permanently delete snapshots in this repository.',
