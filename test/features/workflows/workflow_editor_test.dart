@@ -36,5 +36,26 @@ void main() {
       expect(find.text('Data Point'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets('copy fields fit at ${width.toInt()} pixels', (tester) async {
+      tester.view.physicalSize = Size(width, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final api = FakeVaulton(points: []);
+      await tester.pumpWidget(
+        await pumpTestApp(const WorkflowEditor(), api: api),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add Task'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Copy Between Data Points').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Source Data Point'), findsOneWidget);
+      expect(find.text('Destination Data Point'), findsOneWidget);
+      expect(find.text('Source Path'), findsOneWidget);
+      expect(find.text('Destination Path'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   }
 }
