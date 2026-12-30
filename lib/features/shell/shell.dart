@@ -22,6 +22,7 @@ import '../messages/messages_page.dart';
 import '../settings/settings_page.dart';
 import '../storage/storage_page.dart';
 import '../sync/sync_page.dart';
+import '../workflows/workflows_page.dart';
 import '../transfers/transfer_manager.dart';
 import '../transfers/transfers_page.dart';
 
@@ -213,6 +214,13 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         Icons.history_outlined,
         Icons.history,
         () => const BackupsPage(),
+      ),
+    if (u.has(Scopes.jobsManage))
+      _Dest(
+        'Workflows',
+        Icons.account_tree_outlined,
+        Icons.account_tree,
+        () => const WorkflowsPage(),
       ),
     _Dest(
       'Sync',
