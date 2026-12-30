@@ -10,6 +10,7 @@ import '../../core/widgets.dart';
 import '../../core/workflow_models.dart';
 import '../backups/job_detail_page.dart';
 import 'workflow_editor.dart';
+import 'workflow_run_graph.dart';
 
 /// Lists reusable workflows and starts runs on the server.
 class WorkflowsPage extends ConsumerStatefulWidget {
@@ -308,6 +309,10 @@ class _WorkflowRunPageState extends ConsumerState<WorkflowRunPage> {
                 'Version ${_detail!.run.version} · ${fmtDate(_detail!.run.createdAt)}',
               ),
               if (_error != null) Text('Could not refresh: $_error'),
+              WorkflowRunGraph(
+                tasks: _detail!.tasks,
+                states: _detail!.taskRuns,
+              ),
               for (final task in _detail!.tasks)
                 Builder(
                   builder: (context) {
