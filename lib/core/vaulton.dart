@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'api_client.dart';
 import 'models.dart';
 import 'session.dart';
+import 'workflow_models.dart';
 
 String _e(String s) => Uri.encodeComponent(s);
 
@@ -659,6 +660,50 @@ class Vaulton {
       ),
     ),
   );
+
+  // ----------------------------------------------------------- workflows
+  Future<Paged<WorkflowDefinition>> workflows({
+    String? cursor,
+    int limit = 50,
+  }) async => Paged.from(
+    await _req('GET', '/workflows', q: _pg(cursor, limit, null)),
+    WorkflowDefinition.fromJson,
+  );
+
+  Future<WorkflowDefinition> saveWorkflow(Json body, {String? id}) async =>
+      WorkflowDefinition.fromJson(
+        toJson(
+          await _req(
+            id == null ? 'POST' : 'PUT',
+            id == null ? '/workflows' : '/workflows/$id',
+            body: body,
+          ),
+        ),
+      );
+
+  Future<Json> previewWorkflow(Json body) async =>
+      toJson(await _req('POST', '/workflows/preview', body: body));
+
+  Future<void> deleteWorkflow(String id) => _req('DELETE', '/workflows/$id');
+
+  Future<WorkflowRun> runWorkflow(String id) async =>
+      WorkflowRun.fromJson(toJson(await _req('POST', '/workflows/$id/run')));
+
+  Future<Paged<WorkflowRun>> workflowRuns({
+    String? cursor,
+    int limit = 50,
+  }) async => Paged.from(
+    await _req('GET', '/workflows/runs', q: _pg(cursor, limit, null)),
+    WorkflowRun.fromJson,
+  );
+
+  Future<WorkflowRunDetail> workflowRun(String id) async =>
+      WorkflowRunDetail.fromJson(
+        toJson(await _req('GET', '/workflows/runs/$id')),
+      );
+
+  Future<void> cancelWorkflowRun(String id) =>
+      _req('POST', '/workflows/runs/$id/cancel');
 
   // ----------------------------------------------------------- schedules
   Future<Paged<Schedule>> schedules({
