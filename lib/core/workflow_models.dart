@@ -54,6 +54,9 @@ class WorkflowDefinition {
     this.nextRunAt,
     this.lastRunAt,
     this.lastError,
+    this.latestRunId,
+    this.latestRunState,
+    this.latestRunAt,
   });
 
   final String id, name, timeZone;
@@ -62,6 +65,8 @@ class WorkflowDefinition {
   final List<WorkflowTask> tasks;
   final String? cron, lastError;
   final DateTime? nextRunAt, lastRunAt;
+  final String? latestRunId, latestRunState;
+  final DateTime? latestRunAt;
 
   Json toRequest() => {
     'name': name,
@@ -85,6 +90,9 @@ class WorkflowDefinition {
     nextRunAt: toDate(json['nextRunAt']),
     lastRunAt: toDate(json['lastRunAt']),
     lastError: toStr(json['lastError']),
+    latestRunId: toStr(toJson(json['latestRun'])['id']),
+    latestRunState: toStr(toJson(json['latestRun'])['state']),
+    latestRunAt: toDate(toJson(json['latestRun'])['createdAt']),
   );
 }
 
